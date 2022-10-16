@@ -23,7 +23,7 @@ class KomicaPostRepositoryImpl @Inject constructor(
             news
         } else {
             try {
-                val remote = api.getAllThreadHead(board, page.takeIf { it != 0 }).map { it.toKomicaPost(page) }
+                val remote = api.getAllThreadHead(board, page.takeIf { it != 0 }).map { it.toKomicaPost(page, board.url) }
                 transactionProvider.invoke {
                     dao.upsertAll(remote)
                 }
