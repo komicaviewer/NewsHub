@@ -8,12 +8,11 @@ import self.nesl.hub_server.data.post.Post
 import self.nesl.hub_server.data.toParagraph
 import self.nesl.komica_api.model.KPost
 
-@Entity(tableName = "komica_news")
+@Entity(tableName = "komica_post")
 data class KomicaPost (
     @PrimaryKey val url: String,
     override val threadUrl: String,
     override val id: String,
-    override val boardUrl: String,
     override val title: String,
     override val content: List<Paragraph>,
     val createdAt: Long?,
@@ -22,12 +21,11 @@ data class KomicaPost (
     val replies: Int?,
     val readAt: Int?,
     val page: Int,
-): Post, News
+): Post
 
-fun KPost.toKomicaPost(page: Int, boardUrl: String, threadUrl: String = url) =
+fun KPost.toKomicaPost(page: Int, boardUrl: String, threadUrl: String) =
     KomicaPost(
         threadUrl = threadUrl,
-        boardUrl = boardUrl,
         url = url,
         title = title,
         createdAt = createdAt,
@@ -45,7 +43,6 @@ fun mockKomicaPost() =
         threadUrl = "https://gaia.komica.org/00/pixmicat.php?res=29683783",
         url = "https://gaia.komica.org/00/pixmicat.php?res=29683783#r1",
         title = "How to Google?",
-        boardUrl = "https://gaia.komica.org/00",
         createdAt = 0,
         poster = "Zhen Long",
         visits = 0,
