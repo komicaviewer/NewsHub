@@ -13,9 +13,9 @@ class SoraPostHeadParser: PostHeadParser {
     }
 
     override fun parseCreatedAt(source: Element, url: HttpUrl): Long {
-        var timeE = source.selectFirst("span.now")
-        return if (timeE != null) {
-            val post_detail = timeE.text().split(" ID:")
+        val detail = source.selectFirst("span.now") // text(): 2022/12/01(四) 00:32:32.704 ID:DO65QCZU
+        return if (detail != null) {
+            val post_detail = detail.text().split(" ID:")
             post_detail[0].trim().replaceChiWeekday().toMillTimestamp()
         } else {
             // is 2cat.komica.org
@@ -24,10 +24,12 @@ class SoraPostHeadParser: PostHeadParser {
     }
 
     override fun parsePoster(source: Element, url: HttpUrl): String? {
-        // FIXME: wait for JavaScript render
-        val head = source.selectFirst("div.post-head")
-//            String[] post_detail = head.selectFirst("span.now").text().split(" ID:");
-//            return post_detail[1];
-        return null
+        val detail = source.selectFirst("span.now") // text(): 2022/12/01(四) 00:32:32.704 ID:DO65QCZU
+        return if (detail != null) {
+            val post_detail = detail.text().split(" ID:")
+            post_detail.getOrNull(1)?.trim()
+        } else {
+            null
+        }
     }
 }
