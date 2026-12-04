@@ -95,6 +95,7 @@ import tw.kevinzhang.newshub.ui.component.AppCard
 import tw.kevinzhang.newshub.ui.component.BodySmallText
 import tw.kevinzhang.newshub.ui.component.LabelMediumText
 import tw.kevinzhang.newshub.ui.component.LabelSmallText
+import tw.kevinzhang.newshub.ui.component.PrefetchPostImages
 import tw.kevinzhang.newshub.ui.component.Small
 import tw.kevinzhang.newshub.ui.component.View
 import tw.kevinzhang.newshub.ui.component.appClickable
@@ -209,6 +210,9 @@ fun ThreadDetailScreen(
             candidates.intersect(visiblePostIds()).forEach(viewModel::markPostRead)
         }
     }
+
+    val prefetchPosts = remember(displayedPosts) { displayedPosts.map { it.post } }
+    PrefetchPostImages(listState, prefetchPosts, alwaysUseRawImage)
 
     LaunchedEffect(authenticationRequiredNotice) {
         val sourceId = authenticationRequiredNotice ?: return@LaunchedEffect
