@@ -3,8 +3,8 @@
 
     <!--
         Android 11+ package visibility does not expose signature-protected extension
-        services to the debug health harness through the intent query alone. Keep the
-        live-test surface closed to the seven official extension packages and their .debug dev variants instead of
+        services to debug builds through the intent query alone. Keep the
+        debug surface closed to the seven official extension packages and their .debug dev variants instead of
         granting QUERY_ALL_PACKAGES or widening the production manifest.
     -->
     <queries>
