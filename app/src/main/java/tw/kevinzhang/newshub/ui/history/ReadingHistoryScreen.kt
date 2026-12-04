@@ -115,8 +115,8 @@ fun ReadingHistoryScreen(
                         .fillMaxSize()
                         .widthIn(max = 720.dp)
                         .align(Alignment.TopCenter),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                    verticalArrangement = Arrangement.Top,
                 ) {
                     items(history, key = { "${it.history.sourceKey}:${it.history.threadId}" }) { record ->
                         val entity = record.history
@@ -130,7 +130,6 @@ fun ReadingHistoryScreen(
                         ThreadSummaryCard(
                             summary = summary,
                             alwaysUseRawImage = metadata.alwaysUseRawImage,
-                            sourceIconUrl = entity.sourceIconUrl,
                             sourceName = metadata.sourceName,
                             boardName = metadata.boardName,
                             displayMode = timelineDisplayMode,

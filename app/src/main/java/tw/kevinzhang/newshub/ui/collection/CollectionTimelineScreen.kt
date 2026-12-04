@@ -4,6 +4,7 @@ import android.app.Activity
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -61,7 +61,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -75,14 +74,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
-import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import tw.kevinzhang.extension_api.model.ThreadSummary
 import tw.kevinzhang.newshub.data.TimelineDisplayMode
 import tw.kevinzhang.newshub.ui.component.BodyLargeText
 import tw.kevinzhang.newshub.ui.component.ThreadSummaryCard
-import tw.kevinzhang.newshub.ui.component.mediaUrlOrNull
+import tw.kevinzhang.newshub.ui.theme.sourceHue
 
 private const val BAR_VISIBILITY_ANIMATION_MILLIS = 220
 private val BarVisibilityScrollThreshold = 12.dp
@@ -140,7 +138,6 @@ fun CollectionTimelineScreen(
     val items = viewModel.timelinePager.collectAsLazyPagingItems()
     val collectionName by viewModel.collectionName.collectAsStateWithLifecycle()
     val rawImageSourceIds by viewModel.rawImageSourceIds.collectAsStateWithLifecycle()
-    val sourceIconUrls: Map<String, String?> by viewModel.sourceIconUrls.collectAsStateWithLifecycle()
     val sourceNames by viewModel.sourceNames.collectAsStateWithLifecycle()
     val timelineDisplayMode by viewModel.timelineDisplayMode.collectAsStateWithLifecycle()
     val readThreadKeys by viewModel.readThreadKeys.collectAsStateWithLifecycle()
@@ -210,7 +207,6 @@ fun CollectionTimelineScreen(
                 availableSourceIds = availableSourceIds,
                 selectedSourceId = selectedSourceId,
                 sourceNames = sourceNames,
-                sourceIconUrls = sourceIconUrls,
                 activeFeedFilters = activeFeedFilters,
                 onOpenDrawer = onOpenDrawer,
                 onToggleDisplayMode = viewModel::toggleTimelineDisplayMode,
@@ -221,9 +217,7 @@ fun CollectionTimelineScreen(
     ) { topOverlayHeight ->
         Box(modifier = Modifier.fillMaxSize()) {
             val timelineContentPadding = PaddingValues(
-                start = 16.dp,
-                top = topOverlayHeight + 8.dp,
-                end = 16.dp,
+                top = topOverlayHeight,
                 bottom = bottomOverlayHeight + 8.dp,
             )
             PullToRefreshBox(
@@ -253,11 +247,11 @@ fun CollectionTimelineScreen(
                             .widthIn(max = 720.dp)
                             .align(Alignment.TopCenter),
                         contentPadding = timelineContentPadding,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (sourceLoadFailures.isNotEmpty()) {
                             item(key = "source-load-failures") {
                                 SourceFailureNotice(
+                                    modifier = Modifier.padding(16.dp, 8.dp),
                                     failures = sourceLoadFailures,
                                     onRetry = {
                                         viewModel.clearSourceLoadFailures()
@@ -278,7 +272,6 @@ fun CollectionTimelineScreen(
                             ThreadSummaryCard(
                                 summary = summary,
                                 alwaysUseRawImage = summary.sourceId in rawImageSourceIds,
-                                sourceIconUrl = sourceIconUrls[summary.sourceId],
                                 sourceName = sourceNames[summary.sourceId],
                                 boardName = subscription?.boardName,
                                 displayMode = timelineDisplayMode,
@@ -304,8 +297,7 @@ fun CollectionTimelineScreen(
                                 item(key = "append-loading") {
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        shape = MaterialTheme.shapes.large,
+                                        color = MaterialTheme.colorScheme.surface,
                                     ) {
                                         Box(
                                             modifier = Modifier.padding(16.dp),
@@ -453,7 +445,6 @@ private fun TimelineTopBars(
     availableSourceIds: List<String>,
     selectedSourceId: String?,
     sourceNames: Map<String, String>,
-    sourceIconUrls: Map<String, String?>,
     activeFeedFilters: ActiveFeedFilters?,
     onOpenDrawer: () -> Unit,
     onToggleDisplayMode: () -> Unit,
@@ -492,7 +483,6 @@ private fun TimelineTopBars(
                     sourceIds = availableSourceIds,
                     selectedSourceId = selectedSourceId,
                     sourceNames = sourceNames,
-                    sourceIconUrls = sourceIconUrls,
                     onSourceSelect = onSourceSelect,
                 )
             }
@@ -547,7 +537,6 @@ private fun SourceFilterRow(
     sourceIds: List<String>,
     selectedSourceId: String?,
     sourceNames: Map<String, String>,
-    sourceIconUrls: Map<String, String?>,
     onSourceSelect: (String?) -> Unit,
 ) {
     LazyRow(
@@ -573,16 +562,12 @@ private fun SourceFilterRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                leadingIcon = sourceIconUrls[sourceId]?.let { iconUrl ->
-                    {
-                        AsyncImage(
-                            model = mediaUrlOrNull(iconUrl),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape),
-                        )
-                    }
+                leadingIcon = {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 3.dp, height = 14.dp)
+                            .background(sourceHue(sourceId)),
+                    )
                 },
             )
         }
@@ -635,10 +620,11 @@ internal class BarsVisibilityScrollTracker(
 private fun SourceFailureNotice(
     failures: List<SourceLoadFailure>,
     onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val boards = failures.map { it.boardName }.distinct().joinToString("、")
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
         shape = MaterialTheme.shapes.large,
@@ -664,12 +650,7 @@ private fun SourceFailureNotice(
 private fun AppendLoadFooter(onRetry: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.large,
-        border = androidx.compose.foundation.BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        ),
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),

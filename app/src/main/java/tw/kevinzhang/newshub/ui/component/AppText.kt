@@ -1,5 +1,7 @@
 package tw.kevinzhang.newshub.ui.component
 
+import androidx.compose.ui.draw.clip
+import tw.kevinzhang.newshub.ui.theme.Futaba
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.layout.Arrangement
@@ -532,9 +534,9 @@ private fun RichTextColor.resolveForTheme(
 
 @Composable
 fun Paragraph.Quote.Small() {
-    BodySmallText(
+    BodyMediumText(
         text = "> $content",
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = Futaba.Greentext,
     )
 }
 
@@ -573,54 +575,35 @@ private fun ReplyReference(
             onClick = onClick,
         )
     }
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .defaultMinSize(minHeight = 40.dp)
             .then(clickModifier),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
-                .padding(
-                    horizontal = if (compact) 10.dp else 12.dp,
-                    vertical = if (compact) 7.dp else 9.dp,
-                ),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .clip(RoundedCornerShape(4.dp))
+                .background(Futaba.Rule)
+                .padding(horizontal = 8.dp, vertical = if (compact) 3.dp else 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(if (preview.isNullOrBlank()) 24.dp else 34.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+            Text(
+                text = ">>${targetId.takeLast(10)}",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = Futaba.Subject,
+                maxLines = 1,
             )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+            preview?.takeIf(String::isNotBlank)?.let { previewText ->
                 Text(
-                    text = "回覆 #${targetId.takeLast(10)}",
-                    style = if (compact) {
-                        MaterialTheme.typography.labelMedium
-                    } else {
-                        MaterialTheme.typography.labelLarge
-                    },
-                    color = MaterialTheme.colorScheme.primary,
+                    text = previewText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Futaba.Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                preview?.takeIf(String::isNotBlank)?.let { previewText ->
-                    Text(
-                        text = previewText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
     }

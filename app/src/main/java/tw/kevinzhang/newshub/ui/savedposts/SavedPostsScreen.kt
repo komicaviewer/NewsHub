@@ -114,8 +114,8 @@ fun SavedPostsScreen(
                         .fillMaxSize()
                         .widthIn(max = 720.dp)
                         .align(Alignment.TopCenter),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                    verticalArrangement = Arrangement.Top,
                 ) {
                     items(savedPosts, key = { "${it.savedPost.sourceKey}:${it.savedPost.threadId}" }) { record ->
                         val entity = record.savedPost
@@ -129,7 +129,6 @@ fun SavedPostsScreen(
                         ThreadSummaryCard(
                             summary = summary,
                             alwaysUseRawImage = metadata.alwaysUseRawImage,
-                            sourceIconUrl = entity.sourceIconUrl,
                             sourceName = metadata.sourceName,
                             boardName = metadata.boardName,
                             displayMode = timelineDisplayMode,

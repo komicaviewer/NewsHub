@@ -62,10 +62,6 @@ class CollectionTimelineViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    val sourceIconUrls: StateFlow<Map<String, String?>> = extensionLoader.sourcesFlow
-        .map { sources -> sources.associate { it.id to it.iconUrl } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-
     val sourceNames: StateFlow<Map<String, String>> = extensionLoader.sourcesFlow
         .map { sources -> sources.associate { it.id to it.name } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
