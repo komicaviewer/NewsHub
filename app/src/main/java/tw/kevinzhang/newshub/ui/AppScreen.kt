@@ -3,13 +3,8 @@ package tw.kevinzhang.newshub.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,6 +29,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -141,24 +141,21 @@ internal fun AppBottomBarOverlay(
             },
         contentAlignment = Alignment.BottomCenter,
     ) {
-        AnimatedVisibility(
-            visible = !isCollectionRoute || collectionBarsVisible,
-            enter = if (isCollectionRoute) {
-                slideInVertically(
-                    animationSpec = tween(APP_BAR_ANIMATION_MILLIS),
-                    initialOffsetY = { it },
-                ) + fadeIn(animationSpec = tween(APP_BAR_ANIMATION_MILLIS))
-            } else {
-                EnterTransition.None
-            },
-            exit = if (isCollectionRoute) {
-                slideOutVertically(
-                    animationSpec = tween(APP_BAR_ANIMATION_MILLIS),
-                    targetOffsetY = { it },
-                ) + fadeOut(animationSpec = tween(APP_BAR_ANIMATION_MILLIS))
-            } else {
-                ExitTransition.None
-            },
+        // The bar stays composed while a collection scroll hides it, so its height is always
+        // measured; hiding only moves it out of view and removes it from semantics.
+        val visibility by animateFloatAsState(
+            targetValue = if (!isCollectionRoute || collectionBarsVisible) 1f else 0f,
+            animationSpec = if (isCollectionRoute) tween(APP_BAR_ANIMATION_MILLIS) else snap(),
+            label = "appBottomBarVisibility",
+        )
+        val fullyHidden by remember { derivedStateOf { visibility == 0f } }
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    translationY = size.height * (1f - visibility)
+                    alpha = visibility
+                }
+                .then(if (fullyHidden) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
             AppBottomBar(
                 navItems = navItems,
