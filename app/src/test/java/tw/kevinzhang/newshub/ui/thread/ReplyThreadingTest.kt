@@ -23,9 +23,9 @@ class ReplyThreadingTest {
             listOf("op", "sibling", "child", "grandchild", "great-grandchild", "second-root"),
             result.map { it.post.id },
         )
-        assertEquals(listOf(0, 1, 2, 3, 4, 0), result.map(ThreadedPost::actualDepth))
-        assertEquals(listOf(0, 1, 2, 3, 3, 0), result.map(ThreadedPost::visualDepth))
-        assertEquals(listOf(null, "op", "sibling", "child", "grandchild", null), result.map(ThreadedPost::parentId))
+        assertEquals(listOf(0, 1, 2, 3, 4, 1), result.map(ThreadedPost::actualDepth))
+        assertEquals(listOf(0, 1, 2, 3, 3, 1), result.map(ThreadedPost::visualDepth))
+        assertEquals(listOf(null, "op", "sibling", "child", "grandchild", "op"), result.map(ThreadedPost::parentId))
     }
 
     @Test
@@ -46,7 +46,26 @@ class ReplyThreadingTest {
     }
 
     @Test
-    fun `guides stop at the last sibling of each level`() {
+    fun `posts without a parent reply to the original post in time order`() {
+        val posts = listOf(
+            post("op", createdAt = 0),
+            post("late-orphan", createdAt = 30),
+            post("quote", "op", createdAt = 20),
+            post("early-orphan", createdAt = 10),
+        )
+
+        val result = posts.asThreadedPosts()
+
+        assertEquals(
+            listOf("op", "early-orphan", "quote", "late-orphan"),
+            result.map { it.post.id },
+        )
+        assertEquals(listOf(0, 1, 1, 1), result.map(ThreadedPost::actualDepth))
+        assertEquals(listOf(null, "op", "op", "op"), result.map(ThreadedPost::parentId))
+    }
+
+    @Test
+    fun `each post knows how deep the following post is`() {
         val posts = listOf(
             post("op"),
             post("a", "op"),
@@ -58,17 +77,7 @@ class ReplyThreadingTest {
 
         val result = posts.asThreadedPosts(maxDepth = 3)
 
-        assertEquals(
-            listOf(
-                emptyList(),
-                listOf(true),
-                listOf(true, true),
-                listOf(true, false),
-                listOf(false),
-                listOf(false, false),
-            ),
-            result.map(ThreadedPost::continuingGuides),
-        )
+        assertEquals(listOf(1, 2, 2, 1, 2, 0), result.map(ThreadedPost::nextVisualDepth))
     }
 
     @Test
@@ -91,10 +100,10 @@ class ReplyThreadingTest {
         assertEquals(0.5f, visibleFraction(100, 400, 0, 200), 0.001f)
     }
 
-    private fun post(id: String, replyTo: String? = null) = Post(
+    private fun post(id: String, replyTo: String? = null, createdAt: Long? = null) = Post(
         id = id,
         author = null,
-        createdAt = null,
+        createdAt = createdAt,
         thumbnail = null,
         content = replyTo?.let { listOf(Paragraph.ReplyTo(it)) }.orEmpty(),
         comments = emptyList(),

@@ -11,27 +11,35 @@ internal data class ThreadedPost(
     val visualDepth: Int,
     val parentId: String?,
     /**
-     * One flag per visual guide level: whether that guide continues below this post. A false flag
-     * on the post's own level makes its connector an L; on an ancestor level it hides the guide.
+     * Visual depth of the post that follows in the list, or 0 for the last one. A guide of an
+     * ancestor at depth k continues below this post only while the next post is deeper than k.
      */
-    val continuingGuides: List<Boolean> = emptyList(),
+    val nextVisualDepth: Int = 0,
 )
 
 /**
  * Converts a chronological post list into a stable depth-first reply tree.
  *
- * A post may quote more than one target. The first target that exists in the current thread is
- * treated as its parent. Cycles and missing targets become roots so malformed extension data never
- * hides a post. Visual indentation is capped while the depth-first ordering is preserved.
+ * The first post is the original post and the only root. A post may quote more than one target;
+ * the first target that exists in the current thread is treated as its parent. Posts that quote
+ * nothing in the thread are replies to the original post, so they share its branch with the
+ * direct quotes, and siblings are ordered by time. Cycles are attached to the original post so
+ * malformed extension data never hides a post. Visual indentation is capped while the
+ * depth-first ordering is preserved.
  */
 internal fun List<Post>.asThreadedPosts(maxDepth: Int = 3): List<ThreadedPost> {
     if (isEmpty()) return emptyList()
     val visualDepthLimit = maxDepth.coerceIn(0, 3)
 
+    val originalPost = first()
     val postsById = associateBy(Post::id)
     val parentByPostId = associate { post ->
-        post.id to post.replyTo().firstOrNull { targetId ->
-            targetId != post.id && targetId in postsById
+        post.id to if (post.id == originalPost.id) {
+            null
+        } else {
+            post.replyTo().firstOrNull { targetId ->
+                targetId != post.id && targetId in postsById
+            } ?: originalPost.id
         }
     }
     val childrenByParent = buildMap<String, MutableList<Post>> {
@@ -40,38 +48,32 @@ internal fun List<Post>.asThreadedPosts(maxDepth: Int = 3): List<ThreadedPost> {
                 getOrPut(parentId) { mutableListOf() }.add(post)
             }
         }
-    }
+    }.mapValues { (_, children) -> children.inTimeOrder() }
     val result = mutableListOf<ThreadedPost>()
     val visited = mutableSetOf<String>()
 
-    fun append(post: Post, depth: Int) {
+    fun append(post: Post, depth: Int, parentId: String?) {
         if (!visited.add(post.id)) return
         result += ThreadedPost(
             post = post,
             actualDepth = depth,
             visualDepth = depth.coerceAtMost(visualDepthLimit),
-            parentId = parentByPostId[post.id],
+            parentId = parentId,
         )
-        childrenByParent[post.id].orEmpty().forEach { child -> append(child, depth + 1) }
+        childrenByParent[post.id].orEmpty().forEach { child -> append(child, depth + 1, post.id) }
     }
 
-    filter { parentByPostId[it.id] == null }.forEach { root -> append(root, 0) }
-    // Cycles have no root. Append any remaining posts in source order instead of dropping them.
-    forEach { post -> append(post, 0) }
-    return result.withContinuingGuides()
+    append(originalPost, 0, null)
+    // Cycles are unreachable from the original post. Attach them to it instead of dropping them.
+    forEach { post -> append(post, 1, originalPost.id) }
+    return result.mapIndexed { index, item ->
+        item.copy(nextVisualDepth = result.getOrNull(index + 1)?.visualDepth ?: 0)
+    }
 }
 
-/** Walks backwards so each level knows whether a later sibling appears before the branch closes. */
-private fun List<ThreadedPost>.withContinuingGuides(): List<ThreadedPost> {
-    val pending = BooleanArray(size = (maxOfOrNull(ThreadedPost::visualDepth) ?: 0) + 1)
-    return asReversed().map { item ->
-        val depth = item.visualDepth
-        val guides = List(depth) { level -> pending[level] }
-        for (level in depth until pending.size) pending[level] = false
-        if (depth > 0) pending[depth - 1] = true
-        item.copy(continuingGuides = guides)
-    }.asReversed()
-}
+/** Sorts by creation time when every post has one; otherwise the source order is kept. */
+private fun List<Post>.inTimeOrder(): List<Post> =
+    if (all { it.createdAt != null }) sortedBy { it.createdAt } else this
 
 internal fun visibleFraction(
     itemOffset: Int,
