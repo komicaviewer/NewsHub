@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,7 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -44,6 +48,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import tw.kevinzhang.extension_api.ExternalLinkHandle
@@ -661,33 +666,42 @@ fun Paragraph.ImageInfo.View(
     alwaysUseRawImage: Boolean,
     onClick: (() -> Unit)? = null
 ) {
-    val model = resourceModelOrNull(selectImageUrl(raw, thumb, alwaysUseRawImage))
-    val imageModifier = if (onClick == null) {
-        Modifier.fillMaxWidth()
-    } else {
-        Modifier.fillMaxWidth().appClickable(onClick = onClick)
-    }
-    Box(
+    val url = selectImageUrl(raw, thumb, alwaysUseRawImage)
+    val model = resourceModelOrNull(url)
+    var aspectRatio by remember(url) { mutableStateOf(ImageAspectRatioCache.get(url)) }
+    val maxImageHeight = LocalConfiguration.current.screenHeightDp.dp
+    val context = LocalContext.current
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 120.dp),
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
+        val height = (maxWidth / (aspectRatio ?: PLACEHOLDER_ASPECT_RATIO)).coerceAtMost(maxImageHeight)
+        val frameModifier = Modifier.fillMaxWidth().height(height)
         if (model == null) {
-            Text(
-                text = "遠端圖片已封鎖",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Box(modifier = frameModifier, contentAlignment = Alignment.Center) {
+                Text(
+                    text = "遠端圖片已封鎖",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         } else {
+            val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+            val request = remember(model, widthPx, url) { inlineImageRequest(context, model, widthPx, url) }
             AsyncImage(
-                model = model,
-                modifier = imageModifier,
+                model = request,
                 contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = if (onClick == null) frameModifier else frameModifier.appClickable(onClick = onClick),
+                onSuccess = { aspectRatio = ImageAspectRatioCache.get(url) },
             )
         }
     }
 }
+
+private const val PLACEHOLDER_ASPECT_RATIO = 16f / 9f
 
 
 @Composable
