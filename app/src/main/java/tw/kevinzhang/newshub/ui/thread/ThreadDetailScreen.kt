@@ -69,6 +69,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import tw.kevinzhang.newshub.ui.theme.Futaba
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -283,20 +286,13 @@ fun ThreadDetailScreen(
             topBar = {
                 TopAppBar(
                     title = {
-                        Column {
-                            Text(
-                                text = thread?.title?.takeIf(String::isNotBlank) ?: "無題",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (sourceBoardLabel.isNotBlank()) {
-                                BodySmallText(
-                                    text = sourceBoardLabel,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
+                        Text(
+                            text = sourceBoardLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Futaba.Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     },
                     navigationIcon = {
                         IconButton(onClick = onNavigateUp) {
@@ -420,7 +416,7 @@ fun ThreadDetailScreen(
                             .fillMaxSize()
                             .widthIn(max = 840.dp)
                             .align(Alignment.TopCenter),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(PostSpacing),
                     ) {
                         if (loadError != null && thread != null) {
@@ -432,6 +428,7 @@ fun ThreadDetailScreen(
                             val post = threadedPost.post
                             ExtPostCard(
                                 post = post,
+                                title = thread?.title,
                                 actualDepth = threadedPost.actualDepth,
                                 visualDepth = threadedPost.visualDepth,
                                 nextVisualDepth = threadedPost.nextVisualDepth,
@@ -690,6 +687,7 @@ private fun QuotePreviewContent(post: Post, alwaysUseRawImage: Boolean) {
 @Composable
 private fun ExtPostCard(
     post: Post,
+    title: String?,
     modifier: Modifier = Modifier,
     actualDepth: Int,
     visualDepth: Int,
@@ -726,6 +724,7 @@ private fun ExtPostCard(
             PostCard(
                 post = post,
                 isOriginalPost = isOriginalPost,
+                title = title,
                 isRead = isRead,
                 actualDepth = actualDepth,
                 flat = !isOriginalPost,
@@ -736,6 +735,12 @@ private fun ExtPostCard(
                 onMediaClick = onMediaClick,
             )
 
+            Column(
+                modifier = Modifier.padding(
+                    start = if (isOriginalPost) 16.dp else PostNumberGutter,
+                    end = 16.dp,
+                ),
+            ) {
             CommentForest(
                 comments = visibleComments,
                 continuations = commentUiState?.continuations.orEmpty(),
@@ -757,6 +762,7 @@ private fun ExtPostCard(
                         onClick = onLoadMoreCommentsClick,
                         contentPadding = PaddingValues(0.dp),
                     ) { LabelSmallText(text = "載入更多留言") }
+            }
             }
         }
     }
@@ -909,13 +915,24 @@ private fun PostBlock(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val guideColor = MaterialTheme.colorScheme.outlineVariant
+    val guideColor = Futaba.Edge
+    val ruleColor = Futaba.Rule
     val indentLevels = (visualDepth - 1).coerceAtLeast(0)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
-                if (!showGuides || visualDepth == 0) return@drawBehind
+                if (!showGuides) return@drawBehind
+                val spacing = PostSpacing.toPx()
+                if (visualDepth <= 1) {
+                    drawLine(
+                        color = ruleColor,
+                        start = Offset(0f, -spacing / 2),
+                        end = Offset(size.width, -spacing / 2),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+                if (visualDepth == 0) return@drawBehind
 
                 val strokeWidth = 2.dp.toPx()
                 val spacingPx = PostSpacing.toPx()
@@ -941,15 +958,6 @@ private fun PostBlock(
                         strokeWidth = strokeWidth,
                     )
                 }
-                if (visualDepth == 1) {
-                    val dividerY = -spacingPx / 2
-                    drawLine(
-                        color = guideColor,
-                        start = Offset(0f, dividerY),
-                        end = Offset(size.width, dividerY),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                }
             },
     ) {
         Box(modifier = Modifier.padding(start = ReplyIndent * indentLevels)) {
@@ -963,9 +971,11 @@ internal fun PostCard(
     post: Post,
     modifier: Modifier = Modifier,
     isOriginalPost: Boolean = false,
+    /** Shown only on the original post, which carries the thread's subject. */
+    title: String? = null,
     isRead: Boolean = true,
     actualDepth: Int = 0,
-    /** Replies are drawn without a card so the guides read as one tree, as on Reddit. */
+    /** Replies sit directly on the page so the guides and number gutter read as one column. */
     flat: Boolean = false,
     highlightAlpha: Float,
     alwaysUseRawImage: Boolean,
@@ -987,154 +997,176 @@ internal fun PostCard(
         modifier = modifier
             .fillMaxWidth()
             .semantics { stateDescription = postState },
-        shape = if (flat) RectangleShape else MaterialTheme.shapes.large,
-        color = when {
-            flat -> Color.Transparent
-            isOriginalPost -> MaterialTheme.colorScheme.surfaceContainerHigh
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        border = if (flat) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RectangleShape,
+        color = if (flat) Color.Transparent else Futaba.Ground,
+        contentColor = Futaba.Paper,
     ) {
         Box {
-        if (!flat && (isOriginalPost || !isRead)) {
-            Box(modifier = Modifier.matchParentSize()) {
+            if (isOriginalPost) {
+                OriginalPostBody(
+                    post = post,
+                    title = title,
+                    alwaysUseRawImage = alwaysUseRawImage,
+                    onShowReplies = onShowReplies,
+                    onReplyToClick = onReplyToClick,
+                    onMediaClick = onMediaClick,
+                )
+            } else {
+                ReplyPostBody(
+                    post = post,
+                    isRead = isRead,
+                    alwaysUseRawImage = alwaysUseRawImage,
+                    onShowReplies = onShowReplies,
+                    onReplyToClick = onReplyToClick,
+                    onMediaClick = onMediaClick,
+                )
+            }
+            if (highlightAlpha > 0f) {
                 Box(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .width(4.dp)
-                        .background(MaterialTheme.colorScheme.primary),
+                        .matchParentSize()
+                        .background(Futaba.Subject.copy(alpha = highlightAlpha)),
                 )
             }
         }
-        Column(
-            modifier = if (flat) {
-                Modifier.padding(vertical = 8.dp)
-            } else {
-                Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-            },
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-            ) {
-                post.sourceIconUrl?.let {
-                    AsyncImage(
-                        model = mediaUrlOrNull(it),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .padding(top = 2.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    LabelMediumText(
-                        text = post.author ?: "Unknown",
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        post.createdAt?.let {
-                            BodySmallText(
-                                text = android.text.format.DateUtils.getRelativeTimeSpanString(it)
-                                    .toString(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                        BodySmallText(
-                            text = "#${post.id.takeLast(10)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (isOriginalPost) {
-                        PostStatusBadge("OP")
-                    }
-                    if (!isRead) {
-                        PostStatusBadge("未讀", showDot = true)
-                    }
-                    post.replyCount?.let {
-                        TextButton(
-                            onClick = onShowReplies,
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .semantics { contentDescription = "查看 $it 則回覆" },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Email,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            BodySmallText("$it")
-                        }
-                    }
-                    post.comments.size.takeIf { it > 0 }?.let {
-                        Icon(
-                            imageVector = Icons.Outlined.ChatBubbleOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        BodySmallText("$it")
-                    }
-                }
-            }
+    }
+}
 
+@Composable
+private fun OriginalPostBody(
+    post: Post,
+    title: String?,
+    alwaysUseRawImage: Boolean,
+    onShowReplies: () -> Unit,
+    onReplyToClick: (String) -> Unit,
+    onMediaClick: (index: Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        title?.trim()?.takeUnless { it.isBlank() || it == "無題" }?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = Futaba.Subject,
+            )
+        }
+        PostByline(post = post, number = "No.${post.id}", numberColor = Futaba.Ink)
+        ParagraphsContent(
+            paragraphs = post.content,
+            alwaysUseRawImage = alwaysUseRawImage,
+            onReplyToClick = onReplyToClick,
+            onMediaClick = onMediaClick,
+        )
+        PostCitations(post.replyCount, onShowReplies)
+    }
+}
+
+@Composable
+private fun ReplyPostBody(
+    post: Post,
+    isRead: Boolean,
+    alwaysUseRawImage: Boolean,
+    onShowReplies: () -> Unit,
+    onReplyToClick: (String) -> Unit,
+    onMediaClick: (index: Int) -> Unit,
+) {
+    Row(modifier = Modifier.padding(top = 10.dp, bottom = 6.dp, end = 16.dp)) {
+        Text(
+            text = post.id.takeLast(PostNumberDigits),
+            modifier = Modifier
+                .width(PostNumberGutter)
+                .padding(end = 10.dp, top = 2.dp),
+            style = PostNumberStyle(),
+            color = if (isRead) Futaba.Faded else Futaba.Subject,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            PostByline(post = post, number = null, numberColor = Futaba.Ink)
             ParagraphsContent(
                 paragraphs = post.content,
                 alwaysUseRawImage = alwaysUseRawImage,
                 onReplyToClick = onReplyToClick,
                 onMediaClick = onMediaClick,
             )
-        }
-        if (highlightAlpha > 0f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = highlightAlpha))
-            )
-        }
+            PostCitations(post.replyCount, onShowReplies)
         }
     }
 }
 
 @Composable
-private fun PostStatusBadge(text: String, showDot: Boolean = false) {
-    Surface(
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.primary,
-        shape = CircleShape,
+private fun PostByline(post: Post, number: String?, numberColor: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (showDot) {
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape),
-                )
-            }
-            LabelSmallText(text = text, color = MaterialTheme.colorScheme.primary)
+        Text(
+            text = post.author ?: "無名氏",
+            modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.labelLarge,
+            color = Futaba.Name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        number?.let {
+            Text(
+                text = it,
+                style = PostNumberStyle(),
+                color = numberColor,
+                maxLines = 1,
+            )
+        }
+        post.createdAt?.let {
+            Text(
+                text = android.text.format.DateUtils.getRelativeTimeSpanString(it).toString(),
+                style = PostNumberStyle(),
+                color = Futaba.Faded,
+                maxLines = 1,
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        post.comments.size.takeIf { it > 0 }?.let {
+            Icon(
+                imageVector = Icons.Outlined.ChatBubbleOutline,
+                contentDescription = "$it 則留言",
+                modifier = Modifier.size(13.dp),
+                tint = Futaba.Faded,
+            )
+            Text(text = "$it", style = PostNumberStyle(), color = Futaba.Ink)
         }
     }
 }
+
+/** "Quoted by N" opens the list of replies that point at this post. */
+@Composable
+private fun PostCitations(replyCount: Int?, onShowReplies: () -> Unit) {
+    val count = replyCount?.takeIf { it > 0 } ?: return
+    TextButton(
+        onClick = onShowReplies,
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        contentPadding = PaddingValues(horizontal = 0.dp),
+    ) {
+        Text(
+            text = "被 $count 則引用",
+            style = MaterialTheme.typography.labelMedium,
+            color = Futaba.Subject,
+        )
+    }
+}
+
+@Composable
+private fun PostNumberStyle() =
+    MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+
+private const val PostNumberDigits = 6
+private val PostNumberGutter = 56.dp
 
 @Composable
 private fun CommentItem(comment: Comment, alwaysUseRawImage: Boolean) {
@@ -1158,7 +1190,7 @@ private fun CommentItem(comment: Comment, alwaysUseRawImage: Boolean) {
             comment.author?.let {
                 LabelMediumText(
                     text = it,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = Futaba.Name,
                 )
             }
             ParagraphsContent(

@@ -1,7 +1,7 @@
 package tw.kevinzhang.newshub.ui.component
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,14 +15,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -39,13 +36,17 @@ import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.ThreadSummary
 import tw.kevinzhang.extension_api.model.plainText
 import tw.kevinzhang.newshub.data.TimelineDisplayMode
+import tw.kevinzhang.newshub.ui.theme.Futaba
+import tw.kevinzhang.newshub.ui.theme.sourceHue
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * One timeline row: no card chrome, a source-coloured edge, rows separated by a hairline.
+ * A read thread fades its edge and text so unread ones stand out while scanning.
+ */
 @Composable
 fun ThreadSummaryCard(
     summary: ThreadSummary,
     alwaysUseRawImage: Boolean,
-    sourceIconUrl: String?,
     sourceName: String? = null,
     boardName: String? = null,
     displayMode: TimelineDisplayMode = TimelineDisplayMode.MEDIA_FIRST,
@@ -54,94 +55,64 @@ fun ThreadSummaryCard(
 ) {
     val content = summary.cardContent(alwaysUseRawImage)
     val presentation = summary.cardPresentation(content)
-    val isUnread = isRead == false
+    val faded = isRead == true
 
-    Surface(
-        onClick = onClick,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .semantics {
                 isRead?.let { stateDescription = if (it) "已讀" else "未讀" }
             },
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min),
         ) {
-            if (isUnread) {
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(if (faded) Futaba.Edge else sourceHue(summary.sourceId)),
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = 13.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ThreadMetadata(
                     summary = summary,
-                    sourceIconUrl = sourceIconUrl,
-                    sourceName = sourceName,
-                    boardName = boardName,
-                    isUnread = isUnread,
+                    label = summary.boardLabel(sourceName, boardName),
+                    faded = faded,
                 )
-
                 when (displayMode) {
-                    TimelineDisplayMode.COMPACT -> CompactThreadContent(
-                        presentation = presentation,
-                        content = content,
-                        isUnread = isUnread,
-                    )
-
-                    TimelineDisplayMode.MEDIA_FIRST -> MediaFirstThreadContent(
-                        presentation = presentation,
-                        content = content,
-                        isUnread = isUnread,
-                    )
+                    TimelineDisplayMode.COMPACT -> CompactThreadContent(presentation, content, faded)
+                    TimelineDisplayMode.MEDIA_FIRST -> MediaFirstThreadContent(presentation, content, faded)
                 }
             }
         }
+        HorizontalDivider(thickness = 1.dp, color = Futaba.Rule)
     }
 }
 
 @Composable
 private fun ThreadMetadata(
     summary: ThreadSummary,
-    sourceIconUrl: String?,
-    sourceName: String?,
-    boardName: String?,
-    isUnread: Boolean,
+    label: String,
+    faded: Boolean,
 ) {
+    val metaStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (sourceIconUrl != null) {
-            AsyncImage(
-                model = mediaUrlOrNull(sourceIconUrl),
-                contentDescription = sourceName?.let { "$it 圖示" },
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                contentScale = ContentScale.Crop,
-            )
-            Spacer(Modifier.width(6.dp))
-        }
         Text(
-            text = summary.sourceBoardLabel(sourceName, boardName),
+            text = label,
             modifier = Modifier.weight(1f, fill = false),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = if (isUnread) FontWeight.SemiBold else FontWeight.Medium,
+            style = metaStyle,
+            color = Futaba.Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -149,60 +120,25 @@ private fun ThreadMetadata(
             Spacer(Modifier.width(8.dp))
             Text(
                 text = android.text.format.DateUtils.getRelativeTimeSpanString(it).toString(),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = metaStyle,
+                color = Futaba.Faded,
                 maxLines = 1,
             )
         }
-        if (isUnread) {
-            Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(MaterialTheme.colorScheme.primary),
-            )
-        }
-        ThreadCounts(summary = summary)
-    }
-}
-
-@Composable
-private fun ThreadCounts(summary: ThreadSummary) {
-    val replyCount = summary.replyCount
-    val commentCount = summary.commentCount?.takeIf { it > 0 }
-    if (replyCount == null && commentCount == null) return
-
-    Spacer(Modifier.width(12.dp))
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        replyCount?.let {
-            Icon(
-                imageVector = Icons.Outlined.Email,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = "$it",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        commentCount?.let {
-            if (replyCount != null) Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.weight(1f))
+        (summary.replyCount ?: summary.commentCount?.takeIf { it > 0 })?.let { count ->
+            Spacer(Modifier.width(12.dp))
             Icon(
                 imageVector = Icons.Outlined.ChatBubbleOutline,
                 contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp),
+                tint = Futaba.Faded,
             )
+            Spacer(Modifier.width(4.dp))
             Text(
-                text = "$it",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "$count",
+                style = metaStyle,
+                color = if (faded) Futaba.Faded else Futaba.Paper,
             )
         }
     }
@@ -212,7 +148,7 @@ private fun ThreadCounts(summary: ThreadSummary) {
 private fun CompactThreadContent(
     presentation: ThreadSummaryCardPresentation,
     content: ThreadSummaryCardContent,
-    isUnread: Boolean,
+    faded: Boolean,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -221,28 +157,21 @@ private fun CompactThreadContent(
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            ThreadTitle(presentation.title, isUnread)
-            presentation.preview?.let { preview ->
-                Text(
-                    text = preview,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            ThreadTitle(presentation.title, faded)
+            ThreadPreview(presentation.preview, faded, maxLines = 2)
         }
         content.imageUrl?.let { imageUrl ->
             AsyncImage(
                 model = mediaUrlOrNull(imageUrl),
-                contentDescription = "貼文附圖，點擊可查看完整內容",
+                contentDescription = "貼文附圖",
                 modifier = Modifier
-                    .width(112.dp)
-                    .height(84.dp)
-                    .clip(MaterialTheme.shapes.medium),
+                    .size(72.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(Futaba.Panel),
                 contentScale = ContentScale.Crop,
+                alpha = if (faded) 0.55f else 1f,
             )
         }
     }
@@ -252,25 +181,36 @@ private fun CompactThreadContent(
 private fun MediaFirstThreadContent(
     presentation: ThreadSummaryCardPresentation,
     content: ThreadSummaryCardContent,
-    isUnread: Boolean,
+    faded: Boolean,
 ) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        ThreadTitle(presentation.title, faded)
+        ThreadPreview(presentation.preview, faded, maxLines = 2)
+    }
     content.imageUrl?.let { imageUrl ->
         AsyncImage(
             model = mediaUrlOrNull(imageUrl),
-            contentDescription = "貼文附圖，點擊可查看完整內容",
+            contentDescription = "貼文附圖",
             modifier = Modifier
+                .padding(top = 4.dp)
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(MaterialTheme.shapes.medium),
+                .clip(MaterialTheme.shapes.small)
+                .background(Futaba.Panel),
             contentScale = ContentScale.Crop,
+            alpha = if (faded) 0.55f else 1f,
         )
     }
-    ThreadTitle(presentation.title, isUnread)
-    presentation.preview?.let { preview ->
+}
+
+@Composable
+private fun ThreadTitle(title: String?, faded: Boolean) {
+    title?.takeIf(String::isNotBlank)?.let {
         Text(
-            text = preview,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = it,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (faded) FontWeight.Normal else FontWeight.SemiBold,
+            color = if (faded) Futaba.Faded else Futaba.Paper,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -278,13 +218,13 @@ private fun MediaFirstThreadContent(
 }
 
 @Composable
-private fun ThreadTitle(title: String?, isUnread: Boolean) {
-    title?.takeIf(String::isNotBlank)?.let {
+private fun ThreadPreview(preview: String?, faded: Boolean, maxLines: Int) {
+    preview?.let {
         Text(
             text = it,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (isUnread) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 2,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (faded) Futaba.Faded.copy(alpha = 0.8f) else Futaba.Ink,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -358,3 +298,7 @@ internal fun ThreadSummary.sourceBoardLabel(sourceName: String?, boardName: Stri
     listOfNotNull(sourceName?.takeIf(String::isNotBlank), boardName?.takeIf(String::isNotBlank))
         .joinToString(" · ")
         .ifBlank { boardUrl }
+
+/** The board carries the row; the source is already told apart by the row's edge colour. */
+internal fun ThreadSummary.boardLabel(sourceName: String?, boardName: String?): String =
+    boardName?.takeIf(String::isNotBlank) ?: sourceBoardLabel(sourceName, null)
