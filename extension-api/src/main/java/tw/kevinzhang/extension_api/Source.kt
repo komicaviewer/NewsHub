@@ -15,6 +15,7 @@ import tw.kevinzhang.extension_api.model.ThreadSummary
 import tw.kevinzhang.extension_api.model.ThreadFeedFilter
 import tw.kevinzhang.extension_api.model.ThreadSummaryPage
 import tw.kevinzhang.extension_api.model.ThreadSummaryPageRequest
+import tw.kevinzhang.extension_api.model.WebPageRequest
 
 interface Source {
     /** Host-verified runtime identity. In-process extension implementations leave this null. */
@@ -124,6 +125,13 @@ interface Source {
 
     /** Returns the publicly accessible web URL for this thread, or null if login is required. */
     suspend fun getWebUrl(summary: ThreadSummary): String? = null
+
+    /**
+     * Returns the page an in-app WebView opens for this thread. The Host validates the URL and
+     * Referer against this Source's signed policy and adds only this Source's credentialed cookies.
+     */
+    suspend fun getWebPageRequest(summary: ThreadSummary): WebPageRequest? =
+        getWebUrl(summary)?.let { WebPageRequest(it) }
 
 }
 

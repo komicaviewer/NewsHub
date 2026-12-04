@@ -85,6 +85,7 @@ object ExtensionProtocol {
     const val OP_THREAD_FEED_FILTERS = 11
     const val OP_THREAD_SUMMARY_PAGE = 12
     const val OP_COMMENT_CONTINUATION = 13
+    const val OP_WEB_PAGE_REQUEST = 14
 
     const val STATUS_OK = 0
     const val STATUS_INVALID_REQUEST = 1
@@ -329,6 +330,9 @@ private suspend fun executeSourceOperation(source: Source, operation: Int, reque
             }
         ExtensionProtocol.OP_WEB_URL -> ExtensionWireJson.encode(
             source.getWebUrl(ExtensionWireJson.decode<WebUrlRequest>(request).summary),
+        )
+        ExtensionProtocol.OP_WEB_PAGE_REQUEST -> ExtensionWireJson.encode(
+            source.getWebPageRequest(ExtensionWireJson.decode<WebUrlRequest>(request).summary),
         )
         ExtensionProtocol.OP_BOARD_WEB_URL -> ExtensionWireJson.encode(
             source.getBoardWebUrl(ExtensionWireJson.decode<BoardWebUrlRequest>(request).board),
@@ -576,6 +580,7 @@ internal fun operationName(operation: Int): String = when (operation) {
     ExtensionProtocol.OP_THREAD_PAGE -> "thread_page"
     ExtensionProtocol.OP_COMMENTS -> "comments"
     ExtensionProtocol.OP_WEB_URL -> "web_url"
+    ExtensionProtocol.OP_WEB_PAGE_REQUEST -> "web_page_request"
     ExtensionProtocol.OP_VALIDATE_SESSION -> "validate_session"
     ExtensionProtocol.OP_BOARD_WEB_URL -> "board_web_url"
     ExtensionProtocol.OP_RUNTIME_DESCRIPTOR -> "runtime_descriptor"
