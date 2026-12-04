@@ -100,6 +100,7 @@ import tw.kevinzhang.newshub.ui.component.Small
 import tw.kevinzhang.newshub.ui.component.View
 import tw.kevinzhang.newshub.ui.component.appClickable
 import tw.kevinzhang.newshub.ui.component.resourceModelOrNull
+import tw.kevinzhang.newshub.ui.component.ExternalLinkChooserDialog
 import tw.kevinzhang.newshub.ui.component.openExternalLink
 import tw.kevinzhang.newshub.ui.component.gallery.PostGallery
 import tw.kevinzhang.newshub.ui.component.swipeToGoBack
@@ -140,8 +141,36 @@ fun ThreadDetailScreen(
     val listState = rememberLazyListState()
     var repliesDialogForPostId by remember { mutableStateOf<String?>(null) }
     var webPage by remember { mutableStateOf<WebPageGrant?>(null) }
+    var openChooserVisible by remember { mutableStateOf(false) }
     webPage?.let { grant ->
         InAppWebViewDialog(grant = grant, onDismiss = { webPage = null })
+    }
+    if (openChooserVisible) {
+        val showRejected: () -> Unit = {
+            coroutineScope.launch { snackbarHostState.showSnackbar(EXTERNAL_LINK_REJECTED_MESSAGE) }
+        }
+        ExternalLinkChooserDialog(
+            url = null,
+            onDismiss = { openChooserVisible = false },
+            onOpenInBrowser = {
+                openChooserVisible = false
+                viewModel.requestThreadWebLink(
+                    onReady = { handle ->
+                        val opened = openExternalLink(
+                            handle,
+                            viewModel.resourceProvider::consumeExternalLink,
+                            uriHandler::openUri,
+                        )
+                        if (!opened) showRejected()
+                    },
+                    onRejected = showRejected,
+                )
+            },
+            onOpenInWebView = {
+                openChooserVisible = false
+                viewModel.requestThreadWebPage(onReady = { webPage = it }, onRejected = showRejected)
+            },
+        )
     }
     var galleryRequest by remember { mutableStateOf<GalleryRequest?>(null) }
     var highlightedPostId by remember { mutableStateOf<String?>(null) }
@@ -305,32 +334,12 @@ fun ThreadDetailScreen(
                             }
                         }
                         IconButton(
-                            onClick = {
-                                viewModel.requestThreadWebLink(
-                                    onReady = { handle ->
-                                        val opened = openExternalLink(
-                                            handle,
-                                            viewModel.resourceProvider::consumeExternalLink,
-                                            uriHandler::openUri,
-                                        )
-                                        if (!opened) {
-                                            coroutineScope.launch {
-                                                snackbarHostState.showSnackbar(EXTERNAL_LINK_REJECTED_MESSAGE)
-                                            }
-                                        }
-                                    },
-                                    onRejected = {
-                                        coroutineScope.launch {
-                                            snackbarHostState.showSnackbar(EXTERNAL_LINK_REJECTED_MESSAGE)
-                                        }
-                                    },
-                                )
-                            },
+                            onClick = { openChooserVisible = true },
                             enabled = thread != null && !isLoading,
                         ) {
                             Icon(
                                 imageVector = Icons.Default.OpenInBrowser,
-                                contentDescription = "Open in browser",
+                                contentDescription = "開啟原文",
                             )
                         }
                         Box {
@@ -344,23 +353,6 @@ fun ThreadDetailScreen(
                                 expanded = preferencesMenuExpanded,
                                 onDismissRequest = { preferencesMenuExpanded = false },
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text("在 WebView 中開啟") },
-                                    leadingIcon = { Icon(Icons.Default.Public, contentDescription = null) },
-                                    enabled = thread != null && !isLoading,
-                                    onClick = {
-                                        preferencesMenuExpanded = false
-                                        viewModel.requestThreadWebPage(
-                                            onReady = { webPage = it },
-                                            onRejected = {
-                                                coroutineScope.launch {
-                                                    snackbarHostState.showSnackbar(EXTERNAL_LINK_REJECTED_MESSAGE)
-                                                }
-                                            },
-                                        )
-                                    },
-                                )
-                                HorizontalDivider()
                                 DropdownMenuItem(
                                     text = { Text("時間序＋脈絡跳轉") },
                                     leadingIcon = {
