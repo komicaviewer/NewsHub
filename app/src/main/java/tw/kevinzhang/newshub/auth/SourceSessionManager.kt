@@ -55,7 +55,7 @@ class SourceSessionManager @Inject constructor(
     private val baseClient: OkHttpClient,
     private val oauthCredentialProvider: OAuthCredentialProvider,
     private val oauth1CredentialProvider: OAuth1CredentialProvider,
-) : HostBrokerProvider, HostResourceProvider {
+) : HostBrokerProvider, HostResourceProvider, ResourceCacheKeyProvider {
     private val sessions = mutableMapOf<String, SourceSession>()
     private val boardContexts = tw.kevinzhang.newshub.ui.boards.BoardCatalogContexts()
     val catalogContexts = boardContexts.states
@@ -145,6 +145,13 @@ class SourceSessionManager @Inject constructor(
         val payload = broker.fetchResource(binding.url)
         ensureResourceCurrent(handle, binding)
         return payload
+    }
+
+    override fun resourceCacheKey(handle: ResourceHandle): String? {
+        val binding = runCatching { resolveResource(handle).first }.getOrNull() ?: return null
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("${binding.storageKey}\n${binding.url}".toByteArray(StandardCharsets.UTF_8))
+        return "resource:" + digest.joinToString("") { "%02x".format(it) }
     }
 
     override suspend fun openResourceRange(
