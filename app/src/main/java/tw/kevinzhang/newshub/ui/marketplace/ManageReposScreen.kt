@@ -42,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,9 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tw.kevinzhang.marketplace.RepositoryDomainState
 import tw.kevinzhang.marketplace.RepositoryAccessKind
 import tw.kevinzhang.marketplace.RepositoryCredentialBinding
-import tw.kevinzhang.marketplace.RepositoryRootPreview
-import tw.kevinzhang.marketplace.RepositoryTrustDomain
-import tw.kevinzhang.marketplace.RepositoryTrustMode
+import tw.kevinzhang.marketplace.RepositoryDomain
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,15 +70,15 @@ fun ManageReposScreen(
     val reauthorizationState by viewModel.reauthorizationState.collectAsStateWithLifecycle()
     var adding by rememberSaveable { mutableStateOf(false) }
     var choosing by rememberSaveable { mutableStateOf(true) }
-    val busy = validationState is AddRepoValidationState.InspectingRoot || validationState is AddRepoValidationState.Confirming
+    val busy = validationState is AddRepoValidationState.Adding
     val back: () -> Unit = {
         if (adding && !busy) {
-            if (accountMode && !choosing) { viewModel.cancelTrustConfirmation(); choosing = true }
-            else { viewModel.cancelTrustConfirmation(); adding = false }
+            if (accountMode && !choosing) { viewModel.cancelAdd(); choosing = true }
+            else { viewModel.cancelAdd(); adding = false }
         } else if (!adding) onNavigateUp()
     }
     BackHandler(enabled = adding) { back() }
-    var revokeCandidate by remember { mutableStateOf<RepositoryTrustDomain?>(null) }
+    var revokeCandidate by remember { mutableStateOf<RepositoryDomain?>(null) }
 
     when (val reauth = reauthorizationState) {
         RepositoryReauthorizationState.Idle -> Unit
@@ -106,13 +103,12 @@ fun ManageReposScreen(
     revokeCandidate?.let { domain ->
         AlertDialog(
             onDismissRequest = { revokeCandidate = null },
-            title = { Text("撤銷這個來源的信任？") },
-            text = { Text("已安裝的套件會保留，但會立即停用，也無法再恢復這個信任紀錄。") },
+            title = { Text("撤銷這個來源？") },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.revokeRepository(domain.id)
                     revokeCandidate = null
-                }) { Text("撤銷信任") }
+                }) { Text("撤銷") }
             },
             dismissButton = { TextButton(onClick = { revokeCandidate = null }) { Text("取消") } },
         )
@@ -121,7 +117,7 @@ fun ManageReposScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (!adding) "管理來源" else if (!accountMode) "新增來源" else if (choosing) "選擇 GitHub 來源" else "檢查來源") },
+                title = { Text(if (!adding) "管理來源" else if (!accountMode) "新增來源" else if (choosing) "選擇 GitHub 來源" else "加入來源") },
                 navigationIcon = {
                     IconButton(onClick = back, enabled = !busy) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -161,25 +157,23 @@ fun ManageReposScreen(
                     onUrlChanged = viewModel::onAddRepoUrlChanged,
                     onAccessKindChanged = viewModel::onAccessKindChanged,
                     onGithubTokenChanged = viewModel::onGithubTokenChanged,
-                    onInspect = viewModel::inspectNow,
-                    onConfirm = viewModel::confirmTrust,
-                    onCancel = viewModel::cancelTrustConfirmation,
+                    onAdd = viewModel::addRepository,
                 )
                 if (validationState is AddRepoValidationState.Success) {
-                    Button(onClick = { viewModel.cancelTrustConfirmation(); adding = false },
+                    Button(onClick = { viewModel.cancelAdd(); adding = false },
                         modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("完成") }
                 }
             }
             if (!adding) item {
                 HorizontalDivider()
                 Text(
-                    "已授權的來源",
+                    "已加入的來源",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
                 )
             }
-            if (!adding) items(domains, key = RepositoryTrustDomain::id) { domain ->
+            if (!adding) items(domains, key = RepositoryDomain::id) { domain ->
                 RepositoryDomainItem(
                     domain = domain,
                     onSuspend = { viewModel.suspendRepository(domain.id) },
@@ -211,21 +205,14 @@ private fun AddRepoSection(
     onUrlChanged: (String) -> Unit,
     onAccessKindChanged: (RepositoryAccessKind) -> Unit,
     onGithubTokenChanged: (String) -> Unit,
-    onInspect: () -> Unit,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
+    onAdd: () -> Unit,
 ) {
-    val busy = state is AddRepoValidationState.InspectingRoot || state is AddRepoValidationState.Confirming
+    val busy = state is AddRepoValidationState.Adding
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!accountMode) Text("選擇加入方式", style = MaterialTheme.typography.titleLarge)
-        if (!accountMode) Text(
-            "加入前會檢查來源格式，並請你核對簽署金鑰。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         if (!accountMode) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = accessKind == RepositoryAccessKind.PUBLIC_HTTPS,
@@ -243,7 +230,6 @@ private fun AddRepoSection(
         }
         if (accountMode) {
             Text(url.removePrefix("https://github.com/"), style = MaterialTheme.typography.titleLarge)
-            Text("確認來源位置，再檢查簽署金鑰。", style = MaterialTheme.typography.bodyMedium)
         }
         if (!accountMode) OutlinedTextField(
             value = url,
@@ -286,19 +272,13 @@ private fun AddRepoSection(
         }
         when (state) {
             AddRepoValidationState.Idle -> Button(
-                onClick = onInspect,
+                onClick = onAdd,
                 enabled = url.isNotBlank() && (
                     accessKind == RepositoryAccessKind.PUBLIC_HTTPS || accountMode || githubToken.isNotBlank()
                 ),
                 modifier = Modifier.align(Alignment.End),
-            ) { Text("檢查來源") }
-            AddRepoValidationState.InspectingRoot -> BusyMessage("正在安全地讀取根金鑰…")
-            is AddRepoValidationState.Confirming -> BusyMessage("正在驗證並加入來源…")
-            is AddRepoValidationState.AwaitingTrustConfirmation -> TrustPreview(
-                state.preview,
-                onConfirm,
-                onCancel,
-            )
+            ) { Text("加入來源") }
+            AddRepoValidationState.Adding -> BusyMessage("正在加入來源…")
             is AddRepoValidationState.Error -> Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -314,13 +294,13 @@ private fun AddRepoSection(
                 Text(state.message, color = MaterialTheme.colorScheme.error)
             }
             is AddRepoValidationState.Success -> Text(
-                "已安全加入 ${state.domain.canonicalBaseUrl}",
+                "已加入 ${state.domain.canonicalBaseUrl}",
                 color = MaterialTheme.colorScheme.primary,
             )
         }
         if (state is AddRepoValidationState.Error || state is AddRepoValidationState.AccessRequired) {
-            TextButton(onClick = onInspect, enabled = url.isNotBlank() && (accountMode ||
-                accessKind == RepositoryAccessKind.PUBLIC_HTTPS || githubToken.isNotBlank())) { Text("重新檢查") }
+            TextButton(onClick = onAdd, enabled = url.isNotBlank() && (accountMode ||
+                accessKind == RepositoryAccessKind.PUBLIC_HTTPS || githubToken.isNotBlank())) { Text("重試") }
         }
     }
 }
@@ -335,36 +315,8 @@ private fun BusyMessage(text: String) = Row(
 }
 
 @Composable
-private fun TrustPreview(
-    preview: RepositoryRootPreview,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("確認首次信任（TOFU）", style = MaterialTheme.typography.titleSmall)
-        Text(
-            "首次取得的金鑰可能遭到網路冒用。建議從發布者的其他可信管道核對下列指紋。",
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Text("根簽章門檻：${preview.rootThreshold} 把金鑰")
-        preview.rootKeyFingerprints.sorted().forEach { fingerprint ->
-            Text(
-                fingerprint.chunked(8).joinToString(" "),
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Row(modifier = Modifier.align(Alignment.End)) {
-            TextButton(onClick = onCancel) { Text("取消") }
-            Button(onClick = onConfirm) { Text("我已核對，信任並加入") }
-        }
-    }
-}
-
-@Composable
 private fun RepositoryDomainItem(
-    domain: RepositoryTrustDomain,
+    domain: RepositoryDomain,
     onSuspend: () -> Unit,
     onResume: () -> Unit,
     onRevoke: () -> Unit,
@@ -382,27 +334,20 @@ private fun RepositoryDomainItem(
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            "${domain.accessLabel()} · ${domain.trustModeLabel()} · ${domain.stateLabel()} · 根門檻 ${domain.rootThreshold}",
+            listOfNotNull("內建".takeIf { domain.isBuiltin }, domain.accessLabel(), domain.stateLabel()).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            "金鑰 ${domain.rootKeyFingerprints.sorted().joinToString { it.take(12) + "…" }}",
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
         if (accessRequired) {
             Text(
                 if (domain.access.credentialBinding == RepositoryCredentialBinding.GITHUB_ACCOUNT)
                     "GitHub 更新已暫停或待確認，請使用「登入 GitHub」確認帳號及讀取權限。"
-                else "需要重新授權才能更新 metadata 或下載 APK。",
+                else "需要重新授權才能讀取來源或下載 APK。",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (domain.trustMode == RepositoryTrustMode.USER_PINNED && domain.state != RepositoryDomainState.REVOKED) {
+        if (!domain.isBuiltin && domain.state != RepositoryDomainState.REVOKED) {
             Spacer(Modifier.height(2.dp))
             Row(modifier = Modifier.align(Alignment.End)) {
                 if (domain.access.credentialBinding == RepositoryCredentialBinding.MANUAL_PAT) {
@@ -435,7 +380,6 @@ private fun ReauthorizationDialog(
         title = { Text("更新 GitHub 存取權") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("新的 token 會先通過 repository 與既有根信任驗證，成功後才取代舊 token。")
                 OutlinedTextField(
                     value = token,
                     onValueChange = onTokenChanged,
@@ -460,19 +404,13 @@ private fun ReauthorizationDialog(
     )
 }
 
-internal fun RepositoryTrustDomain.trustModeLabel(): String = when (trustMode) {
-    RepositoryTrustMode.BUILTIN_PINNED -> "內建信任"
-    RepositoryTrustMode.USER_PINNED -> "使用者信任"
-}
-
-internal fun RepositoryTrustDomain.stateLabel(): String = when (state) {
+internal fun RepositoryDomain.stateLabel(): String = when (state) {
     RepositoryDomainState.ACTIVE -> "正常"
-    RepositoryDomainState.EXPIRED -> "已過期"
     RepositoryDomainState.SUSPENDED -> "已暫停"
     RepositoryDomainState.REVOKED -> "已撤銷"
 }
 
-internal fun RepositoryTrustDomain.accessLabel(): String = when (access.kind) {
+internal fun RepositoryDomain.accessLabel(): String = when (access.kind) {
     RepositoryAccessKind.PUBLIC_HTTPS -> "公開 HTTPS"
     RepositoryAccessKind.GITHUB_CONTENTS -> if (access.credentialBinding == RepositoryCredentialBinding.GITHUB_ACCOUNT)
         "GitHub 帳號 (${access.revision}${access.repositoryPath.takeIf { it.isNotEmpty() }?.let { ":$it" }.orEmpty()})"

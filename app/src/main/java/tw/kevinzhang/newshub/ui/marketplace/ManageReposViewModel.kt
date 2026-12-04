@@ -5,16 +5,15 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import tw.kevinzhang.marketplace.MarketplaceRepository
 import tw.kevinzhang.marketplace.RepositoryAccessCredential
 import tw.kevinzhang.marketplace.RepositoryAccessDescriptor
-import tw.kevinzhang.marketplace.RepositoryAccessDraft
 import tw.kevinzhang.marketplace.RepositoryAccessFailureReason
 import tw.kevinzhang.marketplace.RepositoryAccessKind
 import tw.kevinzhang.marketplace.RepositoryAccessRequiredException
@@ -22,21 +21,18 @@ import tw.kevinzhang.marketplace.RepositoryCredentialStore
 import tw.kevinzhang.marketplace.RepositoryCredentialBinding
 import tw.kevinzhang.marketplace.authorized
 import tw.kevinzhang.newshub.github.GitHubRepo
+import tw.kevinzhang.marketplace.RepositoryDomain
 import tw.kevinzhang.marketplace.RepositoryDomainState
-import tw.kevinzhang.marketplace.RepositoryRootPreview
-import tw.kevinzhang.marketplace.RepositoryTrustDomain
 import tw.kevinzhang.newshub.repo.RepoRepository
 import tw.kevinzhang.newshub.repo.RepositoryAccessStatusStore
 import javax.inject.Inject
 
 sealed class AddRepoValidationState {
     data object Idle : AddRepoValidationState()
-    data object InspectingRoot : AddRepoValidationState()
-    data class AwaitingTrustConfirmation(val preview: RepositoryRootPreview) : AddRepoValidationState()
-    data class Confirming(val preview: RepositoryRootPreview) : AddRepoValidationState()
+    data object Adding : AddRepoValidationState()
     data class Error(val message: String) : AddRepoValidationState()
     data class AccessRequired(val message: String) : AddRepoValidationState()
-    data class Success(val domain: RepositoryTrustDomain) : AddRepoValidationState()
+    data class Success(val domain: RepositoryDomain) : AddRepoValidationState()
 }
 
 sealed class RepositoryReauthorizationState {
@@ -79,8 +75,8 @@ class ManageReposViewModel @Inject constructor(
     }
 
     fun selectGitHubRepository(repo: GitHubRepo, credential: RepositoryAccessCredential) {
-        if (_validationState.value is AddRepoValidationState.Confirming) return
-        cancelCurrentPreview(); inspectionJob?.cancel()
+        if (_validationState.value is AddRepoValidationState.Adding) return
+        addJob?.cancel()
         _accessKind.value = RepositoryAccessKind.GITHUB_CONTENTS
         _githubAccountMode.value = true
         _githubToken.value = ""
@@ -93,18 +89,18 @@ class ManageReposViewModel @Inject constructor(
 
     fun invalidateGitHubSelection() {
         if (!_githubAccountMode.value) return
-        cancelCurrentPreview(); inspectionJob?.cancel()
+        addJob?.cancel()
         accountCredential = null; _addRepoUrl.value = ""
         _validationState.value = AddRepoValidationState.Idle
     }
 
     fun onRepositoryRevisionChanged(value: String) {
-        cancelCurrentPreview(); inspectionJob?.cancel()
+        addJob?.cancel()
         _repositoryRevision.value = value; _validationState.value = AddRepoValidationState.Idle
     }
 
     fun onRepositoryDirectoryChanged(value: String) {
-        cancelCurrentPreview(); inspectionJob?.cancel()
+        addJob?.cancel()
         _repositoryDirectory.value = value; _validationState.value = AddRepoValidationState.Idle
     }
 
@@ -119,27 +115,20 @@ class ManageReposViewModel @Inject constructor(
 
     private val _validationState = MutableStateFlow<AddRepoValidationState>(AddRepoValidationState.Idle)
     val validationState = _validationState.asStateFlow()
-    private var inspectionJob: Job? = null
+    private var addJob: Job? = null
 
     fun onAddRepoUrlChanged(url: String) {
-        cancelCurrentPreview()
-        inspectionJob?.cancel()
+        addJob?.cancel()
         if (url != _addRepoUrl.value && _githubToken.value.isNotEmpty()) {
             _githubToken.value = ""
         }
         _addRepoUrl.value = url
         _validationState.value = AddRepoValidationState.Idle
-        if (url.isBlank() || _accessKind.value == RepositoryAccessKind.GITHUB_CONTENTS) return
-        inspectionJob = viewModelScope.launch {
-            delay(600)
-            inspectRoot(url)
-        }
     }
 
     fun onAccessKindChanged(kind: RepositoryAccessKind) {
         if (kind == _accessKind.value && !_githubAccountMode.value) return
-        cancelCurrentPreview()
-        inspectionJob?.cancel()
+        addJob?.cancel()
         _accessKind.value = kind
         _githubAccountMode.value = false
         accountCredential = null
@@ -149,53 +138,19 @@ class ManageReposViewModel @Inject constructor(
     }
 
     fun onGithubTokenChanged(token: String) {
-        cancelCurrentPreview()
-        inspectionJob?.cancel()
+        addJob?.cancel()
         _githubToken.value = token
         _validationState.value = AddRepoValidationState.Idle
     }
 
-    fun inspectNow() {
-        inspectionJob?.cancel()
+    fun addRepository(onSuccess: () -> Unit = {}) {
         val url = _addRepoUrl.value
-        if (url.isBlank()) return
-        inspectionJob = viewModelScope.launch { inspectRoot(url) }
+        if (url.isBlank() || _validationState.value is AddRepoValidationState.Adding) return
+        addJob = viewModelScope.launch { add(url, onSuccess) }
     }
 
-    fun confirmTrust(onSuccess: () -> Unit = {}) {
-        val state = _validationState.value as? AddRepoValidationState.AwaitingTrustConfirmation ?: return
-        _validationState.value = AddRepoValidationState.Confirming(state.preview)
-        viewModelScope.launch {
-            var confirmedDomain: RepositoryTrustDomain? = null
-            try {
-                val confirm: suspend () -> Unit = {
-                    val domain = marketplaceRepository.confirmRepositoryRoot(state.preview.confirmationToken)
-                    confirmedDomain = domain
-                    repoRepository.addRepositoryDomain(domain)
-                }
-                if (_githubAccountMode.value) {
-                    requireNotNull(accountCredential).authorized(confirm)
-                } else confirm()
-            } catch (error: CancellationException) {
-                confirmedDomain?.let { cleanUpFailedConfirmation(it) }
-                _validationState.value = AddRepoValidationState.AccessRequired("登入已結束，請重新登入並選取來源。")
-                throw error
-            } catch (error: Exception) {
-                confirmedDomain?.let { cleanUpFailedConfirmation(it) }
-                _validationState.value = AddRepoValidationState.Error(
-                    "無法加入來源，沒有保存存取憑證。請重新檢查後再試。",
-                )
-                return@launch
-            }
-            val domain = requireNotNull(confirmedDomain)
-            clearAddDraft()
-            _validationState.value = AddRepoValidationState.Success(domain)
-            onSuccess()
-        }
-    }
-
-    fun cancelTrustConfirmation() {
-        cancelCurrentPreview()
+    fun cancelAdd() {
+        addJob?.cancel()
         _githubToken.value = ""
         _validationState.value = AddRepoValidationState.Idle
     }
@@ -227,7 +182,8 @@ class ManageReposViewModel @Inject constructor(
         _reauthorizationState.value = RepositoryReauthorizationState.Verifying(current.domainId)
         viewModelScope.launch {
             try {
-                marketplaceRepository.verifyRepositoryAccess(current.domainId, credential)
+                val domain = repoRepository.getRepositoryDomains().first().single { it.id == current.domainId }
+                marketplaceRepository.validateRepository(domain, credential)
                 credentialStore.saveCredential(current.domainId, credential)
                 accessStatusStore.clear(current.domainId)
                 _reauthorizationState.value = RepositoryReauthorizationState.Idle
@@ -255,8 +211,9 @@ class ManageReposViewModel @Inject constructor(
         }
     }
 
-    private suspend fun inspectRoot(url: String) {
-        _validationState.value = AddRepoValidationState.InspectingRoot
+    private suspend fun add(url: String, onSuccess: () -> Unit) {
+        _validationState.value = AddRepoValidationState.Adding
+        var added: RepositoryDomain? = null
         try {
             val access = when (_accessKind.value) {
                 RepositoryAccessKind.PUBLIC_HTTPS -> RepositoryAccessDescriptor.publicHttps()
@@ -269,26 +226,36 @@ class ManageReposViewModel @Inject constructor(
                 RepositoryAccessKind.GITHUB_CONTENTS -> if (_githubAccountMode.value) requireNotNull(accountCredential)
                     else RepositoryAccessCredential.githubToken(_githubToken.value)
             }
-            credential?.ensureCurrent()
-            val preview = marketplaceRepository.inspectRepositoryRoot(
-                RepositoryAccessDraft(repositoryUrl = url, access = access),
-                credential,
-            )
-            credential?.ensureCurrent()
-            _validationState.value = AddRepoValidationState.AwaitingTrustConfirmation(preview)
+            val domain = RepositoryDomain.create(url, access)
+            val persist: suspend () -> Unit = {
+                marketplaceRepository.validateRepository(domain, credential)
+                added = domain
+                if (access.credentialBinding == RepositoryCredentialBinding.MANUAL_PAT) {
+                    credentialStore.saveCredential(domain.id, requireNotNull(credential))
+                }
+                repoRepository.addRepositoryDomain(domain)
+            }
+            if (credential != null) credential.authorized(persist) else persist()
+            clearAddDraft()
+            _validationState.value = AddRepoValidationState.Success(domain)
+            onSuccess()
         } catch (error: CancellationException) {
+            added?.let { cleanUpFailedAdd(it) }
+            if (_githubAccountMode.value) {
+                _validationState.value = AddRepoValidationState.AccessRequired("登入已結束，請重新登入並選取來源。")
+            }
             throw error
         } catch (error: RepositoryAccessRequiredException) {
+            added?.let { cleanUpFailedAdd(it) }
             _githubToken.value = ""
             _validationState.value = AddRepoValidationState.AccessRequired(
                 if (_githubAccountMode.value) "GitHub 無法存取這個 repository，請檢查登入及組織授權。"
                 else "GitHub 無法存取這個 repository。請重新輸入具備 Contents: read 權限的 token。",
             )
         } catch (error: Exception) {
+            added?.let { cleanUpFailedAdd(it) }
             _githubToken.value = ""
-            _validationState.value = AddRepoValidationState.Error(
-                "無法檢查來源，請確認網址與安全 metadata 後再試。",
-            )
+            _validationState.value = AddRepoValidationState.Error("無法加入來源，請確認網址與來源內容後再試。")
         }
     }
 
@@ -306,15 +273,6 @@ class ManageReposViewModel @Inject constructor(
         }
     }
 
-    private fun cancelCurrentPreview() {
-        val preview = when (val current = _validationState.value) {
-            is AddRepoValidationState.AwaitingTrustConfirmation -> current.preview
-            is AddRepoValidationState.Confirming -> current.preview
-            else -> null
-        }
-        preview?.let { marketplaceRepository.cancelRepositoryRootInspection(it.confirmationToken) }
-    }
-
     private fun clearAddDraft() {
         _addRepoUrl.value = ""
         _githubToken.value = ""
@@ -322,17 +280,10 @@ class ManageReposViewModel @Inject constructor(
         accountCredential = null; _githubAccountMode.value = false
     }
 
-    private suspend fun cleanUpFailedConfirmation(domain: RepositoryTrustDomain) {
+    private suspend fun cleanUpFailedAdd(domain: RepositoryDomain) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            // Invalidate trust/bootstrap first: even a storage failure must not reactivate on restart.
-            runCatching { marketplaceRepository.discardUncommittedRepositoryDomain(domain.id) }
             runCatching { repoRepository.discardUncommittedRepositoryDomain(domain.id) }
             runCatching { credentialStore.deleteCredential(domain.id) }
         }
-    }
-
-    override fun onCleared() {
-        cancelCurrentPreview()
-        super.onCleared()
     }
 }

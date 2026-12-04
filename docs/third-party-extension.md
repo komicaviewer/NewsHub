@@ -9,7 +9,7 @@ meta:
 
 # How do I build a third-party NewsHub extension?
 
-This tutorial starts with the protocol v2 starter, runs parser and broker-request tests, builds an APK, and prepares it for a signed repository. It targets Android developers who can run Gradle with Java 17 and Android SDK 35.
+This tutorial starts with the protocol v2 starter, runs parser and broker-request tests, builds an APK, and publishes it in an extension repository. It targets Android developers who can run Gradle with Java 17 and Android SDK 35.
 
 ## Prepare the starter and API dependency
 
@@ -31,7 +31,7 @@ The verified JitPack coordinate is `com.github.komicaviewer.NewsHub:extension-ap
 
 ## Change the extension identity
 
-Change the application ID, namespace, package names, Source ID, service name, display name, language, base URL, version code, and version name. Keep the same values in the Kotlin source, manifest, and repository config.
+Change the application ID, namespace, package names, Source ID, service name, display name, language, base URL, version code, and version name. Keep the same values in the Kotlin source, manifest, and repository index.
 
 Source IDs must match `[A-Za-z0-9._-]{1,160}`. Package names must use dotted Java identifiers. Base URLs must use HTTPS.
 
@@ -80,19 +80,17 @@ Sign a release APK with your long-lived Android signing lineage. Store the keyst
 apksigner verify --print-certs extension/build/outputs/apk/release/extension-release.apk
 ```
 
-Copy the lowercase SHA-256 certificate digest into `apkSignerPins`. Use the oldest authorized certificate digest as `lineageRootSha256`.
+Keep signing every update with the same key. Android rejects an update signed by a different key.
 
-## Publish through a trusted repository
+## Publish in a repository
 
-Follow [How do I host a NewsHub extension repository?](self-host-extension-repository.md). The publisher validates the APK, service manifest, Source metadata, network policy, signer, hashes, lengths, expiry, and signature thresholds before it writes public output.
+Follow [How do I host a NewsHub extension repository?](self-host-extension-repository.md) to add the APK to `index.min.json`.
 
 The implementation contract is complete when these checks pass:
 
 - Parser and broker-request tests pass
 - The release APK contains only isolated Source services
-- `newshub-extension-repo publish` succeeds
-- `newshub-extension-repo validate` succeeds on a clean repository copy
-- NewsHub displays the expected root fingerprints before trust-on-first-use confirmation
+- NewsHub lists the extension after the repository is added
 - Installation, binding, boards, thread content, login, and update work on a disposable emulator
 # 看板搜尋與目錄更新
 

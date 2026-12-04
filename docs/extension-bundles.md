@@ -77,10 +77,6 @@ Every request must use `source_read`, `GET` or `HEAD`, and no body. NewsHub acce
 
 Image, video, and link URLs in returned models reach the UI unchanged. NewsHub loads images and video directly over HTTP or HTTPS without Source cookies, and opens links only for `http` or `https`. The in-app WebView installs this Source's cookies only for HTTPS pages.
 
-Signed metadata still carries the v2 policy scopes (`request`, `resource`, `external`, and `auth`), but NewsHub no longer enforces their hosts at runtime.
-
-The canonical policy hash is SHA-256 over UTF-8 JSON with sorted object keys, no insignificant whitespace, and unchanged array order. Use `newshub-extension-repo publish`; do not calculate `policyHash` by hand.
-
 ## Pagination and stable identifiers
 
 `Source.getThreadPage(summary, pageToken)` owns its opaque `nextPageToken`. NewsHub returns the token unchanged.
@@ -89,37 +85,25 @@ The canonical policy hash is SHA-256 over UTF-8 JSON with sorted object keys, no
 
 If `supportsCommentPagination` is `true`, return comments through `getComments`. Otherwise, include every fetched comment in each `Post.comments` value.
 
-## Repository authorization contract
+## Installation and binding
 
-The repository signs every APK identity and Source policy. The marketplace verifies these values before installation:
+The marketplace installs the APK listed in the repository index without checking its hash or signer; Android's package installer rejects an update signed by a different key. An extension counts as installed when its package exists, and as updatable when the installed `versionCode` is lower than the index `versionCode`.
 
-- Target path, byte length, and SHA-256 digest
-- Package name, `versionCode`, and `versionName`
-- Current signer pins and signing-lineage root
-- Exact service set and manifest metadata
-- Full network policy and canonical `policyHash`
-- Optional `acceptedArtifacts` compatibility window
-
-`acceptedArtifacts` contains at most two previous APKs. Each entry has exactly `versionCode`, `length`, and `sha256`. The version must be lower than the current target version. Omitting an old artifact revokes it immediately.
-
-Binding does not consult signed metadata. NewsHub loads any installed APK, including a sideloaded one, that satisfies the APK, service, and runtime contracts above. It quarantines split APKs, requested Android permissions, multi-signer packages, a current signer outside the signing history, duplicate Source ids, shared Source processes, package replacement during binding, and runtime descriptor drift.
+Binding does not consult repository metadata. NewsHub loads any installed APK, including a sideloaded one, that satisfies the APK, service, and runtime contracts above. It quarantines split APKs, requested Android permissions, multi-signer packages, a current signer outside the signing history, duplicate Source ids, shared Source processes, package replacement during binding, and runtime descriptor drift.
 
 ## Repository layout
 
-NewsHub reads this exact layout:
+NewsHub reads this layout under the repository base URL:
 
 ```text
-metadata/root.json
-metadata/2.root.json
-metadata/timestamp.json
-metadata/4.snapshot.json
-metadata/7.targets.json
-targets/apk/com.example.extension-v1.0.0.apk
+repo.json
+index.min.json
+apk/<apkName>
+icon/<iconName>
 ```
 
-`repo.json`, `index.json`, `apk/` at the repository root, and JSON registries inside APKs are unsupported legacy formats.
+`repo.json` holds `name`, `description`, `iconUrl`, and `website`. `index.min.json` is an array of `{pkg, name, versionCode, versionName, lang, apkName, iconName, sources: [{id, name, lang, baseUrl}]}`. A private GitHub repository uses the same layout, read through the GitHub Contents API.
+
 # 看板目錄協議相容擴充
 
 board page IPC operation 編號不變，新增 `BoardPageRequest.refresh`、`contextEpoch` 及 `BoardPage.catalogInfo`。wire 解碼顯式處理缺省、null、未知 enum 與頁面大小驗證；舊來源回傳沒有 catalogInfo 時，Host 保持未知狀態，不宣稱刷新或完整目錄已驗證。詳見 [第三方來源看板搜尋契約](third-party-extension.md)。
-
-Mobile01 動態目錄需要來源政策額外允許 `https://www.mobile01.com/forumlist.php` 的 GET；其他既有 host／credential 規則不變。新的本機 policy hash 為 `6d5f1c025d40a396d73b793ce4a3ff0a23f9495531b7163d2d271b7c5f9e0cdf`。來源 repo 的 contract／release catalog 與 Host 隔離測試 fixture 已同步，但遠端 signed targets 未更新；以舊發布政策執行新來源時，目錄請求仍會被正確拒絕，必須依正式發布流程審閱並發布政策後才能使用。

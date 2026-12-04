@@ -3,7 +3,7 @@ package tw.kevinzhang.marketplace
 import okhttp3.HttpUrl
 import java.io.IOException
 
-/** The non-secret transport configuration that is safe to persist with a trust domain. */
+/** The non-secret transport configuration that is safe to persist with a repository. */
 enum class RepositoryAccessKind { PUBLIC_HTTPS, GITHUB_CONTENTS }
 enum class RepositoryCredentialBinding { NONE, MANUAL_PAT, GITHUB_ACCOUNT }
 
@@ -81,7 +81,7 @@ class RepositoryAccessCredential private constructor(internal val secret: String
 
 interface RepositoryCredentialProvider {
     suspend fun getCredential(domainId: String): RepositoryAccessCredential?
-    suspend fun getCredential(domain: RepositoryTrustDomain): RepositoryAccessCredential? = getCredential(domain.id)
+    suspend fun getCredential(domain: RepositoryDomain): RepositoryAccessCredential? = getCredential(domain.id)
 }
 
 interface RepositoryCredentialStore : RepositoryCredentialProvider {
@@ -121,7 +121,7 @@ internal fun requireGithubRepositoryBaseUrl(value: String): GitHubRepositoryCoor
     if (url.host != GITHUB_WEB_HOST || segments.size != 2 ||
         !segments[0].matches(GITHUB_OWNER_PATTERN) || !segments[1].matches(GITHUB_REPOSITORY_PATTERN)
     ) {
-        throw TrustedMetadataException("GitHub repository URL must identify exactly one repository")
+        throw RepositoryException("GitHub repository URL must identify exactly one repository")
     }
     return GitHubRepositoryCoordinates(segments[0], segments[1])
 }

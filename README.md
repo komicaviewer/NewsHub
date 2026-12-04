@@ -82,19 +82,18 @@ graph TD
 | `:extension-api`    | 公開介面：`Source`、資料模型（`Board`、`ThreadSummary`、`Post`、`Paragraph` 等） |
 | `:extension-loader` | 載入 APK 形式的擴充套件，提供 `ExtensionLoader`                              |
 | `:collection`       | Room 資料庫，管理使用者定義的收藏集與板塊訂閱                                        |
-| `:marketplace`      | 驗證 threshold-signed repository metadata、下載並核對 APK、追蹤安裝狀態              |
+| `:marketplace`      | 讀取 repository index、下載 APK、追蹤安裝狀態              |
 | `:app`              | UI（Jetpack Compose）、導航、Hilt 依賴注入                                 |
 
 </details>
 
-第三方擴充 APK 可以包含多個 `Source`。每個 `Source` 透過獨立的 isolated service 執行，所有網路請求由 NewsHub Host broker 依簽署政策授權。
+第三方擴充 APK 可以包含多個 `Source`。每個 `Source` 透過獨立的 isolated service 執行，所有網路請求由 NewsHub Host broker 代為發送。
 
 第三方開發請依任務選擇文件：
 
 - [建立第三方 extension](docs/third-party-extension.md)
-- [自架可信 extension repository](docs/self-host-extension-repository.md)
-- [維護信任與輪替金鑰](docs/extension-trust-and-key-rotation.md)
+- [自架 extension repository](docs/self-host-extension-repository.md)
 - [查閱 extension bundle contract](docs/extension-bundles.md)
 - [排解 extension 與 repository 問題](docs/extension-troubleshooting.md)
 
-可直接複製的專案位於 [`samples/extension-starter`](samples/extension-starter)。Repository publisher 位於 [`tools/extension-repo`](tools/extension-repo)。`repo.json`、`index.json` 與 APK 內 JSON registry 均為不支援的舊格式。
+可直接複製的專案位於 [`samples/extension-starter`](samples/extension-starter)。APK 內 JSON registry 為不支援的舊格式。
