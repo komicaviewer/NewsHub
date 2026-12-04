@@ -69,6 +69,7 @@ class SourceSessionManager @Inject constructor(
     private val sourcePolicies = mutableMapOf<String, SourceNetworkPolicy>()
     private val resources = mutableMapOf<String, ResourceBinding>()
     private val externalLinks = mutableMapOf<String, ExternalLinkBinding>()
+    private val webPages = mutableMapOf<String, WebPageBinding>()
     private val mutableStates = MutableStateFlow<Map<String, AuthState>>(emptyMap())
     val states: StateFlow<Map<String, AuthState>> = mutableStates.asStateFlow()
     private val mutableAuthenticationRequiredNotice = MutableStateFlow<String?>(null)
@@ -104,6 +105,7 @@ class SourceSessionManager @Inject constructor(
             sourcePolicies[storageKey] = policy
             resources.entries.removeAll { it.value.storageKey == storageKey }
             externalLinks.entries.removeAll { it.value.storageKey == storageKey }
+            webPages.entries.removeAll { it.value.storageKey == storageKey }
         }
         return broker
     }
@@ -187,6 +189,49 @@ class SourceSessionManager @Inject constructor(
         require(resourceBrokers.containsKey(binding.storageKey)) { "Source broker is unavailable" }
         externalLinks.remove(handle.token)
         binding.url
+    }
+
+    override fun issueWebPage(
+        identity: SourceIdentity,
+        policy: SourceNetworkPolicy,
+        untrustedUrl: String,
+        untrustedReferer: String?,
+    ): ExternalLinkHandle {
+        val url = validateWebPageUrl(untrustedUrl, policy)
+        val referer = untrustedReferer?.let(::validateWebPageReferer)
+        val storageKey = identity.storageKey()
+        return synchronized(resources) {
+            val generation = requireNotNull(resourceGenerations[storageKey]) { "Source session is not active" }
+            require(resourceBrokers.containsKey(storageKey)) { "Source broker is not active" }
+            require(webPages.values.count { it.storageKey == storageKey } < MAX_LINK_HANDLES_PER_SOURCE) {
+                "Source issued too many web page handles"
+            }
+            val token = secureCapabilityToken()
+            webPages[token] = WebPageBinding(storageKey, generation, url, referer, policy)
+            ExternalLinkHandle(storageKey.take(16), generation, token)
+        }
+    }
+
+    /**
+     * Consumes a single-use web page handle. Cookies come only from the issuing Source's jar and
+     * only when its signed policy marks the page's host and path as credentialed.
+     */
+    fun consumeWebPage(handle: ExternalLinkHandle): WebPageGrant {
+        val binding = synchronized(resources) {
+            val binding = requireNotNull(webPages[handle.token]) { "Unknown web page handle" }
+            require(binding.storageKey.take(16) == handle.sourceSession) { "Web page source mismatch" }
+            require(binding.generation == handle.generation) { "Stale web page handle" }
+            require(resourceGenerations[binding.storageKey] == handle.generation) { "Revoked web page handle" }
+            require(resourceBrokers.containsKey(binding.storageKey)) { "Source broker is unavailable" }
+            webPages.remove(handle.token)
+            binding
+        }
+        val cookies = if (binding.policy.isCredentialedRequest(binding.url)) {
+            synchronized(sessions) { sessions[binding.storageKey] }?.jar?.cookiesFor(binding.url).orEmpty()
+        } else {
+            emptyList()
+        }
+        return WebPageGrant(binding.url.toString(), binding.referer, cookies)
     }
 
     override fun revoke(identity: SourceIdentity) {
@@ -330,6 +375,14 @@ class SourceSessionManager @Inject constructor(
         val url: String,
     )
 
+    private data class WebPageBinding(
+        val storageKey: String,
+        val generation: Long,
+        val url: HttpUrl,
+        val referer: String?,
+        val policy: SourceNetworkPolicy,
+    )
+
     private data class ExternalLinkBinding(
         val storageKey: String,
         val generation: Long,
@@ -354,6 +407,7 @@ class SourceSessionManager @Inject constructor(
         resourceGenerations[storageKey] = (resourceGenerations[storageKey] ?: 0L) + 1L
         resources.entries.removeAll { it.value.storageKey == storageKey }
         externalLinks.entries.removeAll { it.value.storageKey == storageKey }
+        webPages.entries.removeAll { it.value.storageKey == storageKey }
     }
 
     private fun invalidateSourceCapabilities(sourceId: String) {
@@ -382,6 +436,44 @@ internal fun validateExternalLink(url: String, policy: SourceNetworkPolicy): Htt
     }
     require(!parsed.host.matches(Regex("[0-9.]+")) && ':' !in parsed.host) { "External link IP is forbidden" }
     return parsed
+}
+
+/** A consumed in-app WebView page: the URL, its Referer, and the Source cookies to install for it. */
+data class WebPageGrant(
+    val url: String,
+    val referer: String?,
+    val cookies: List<Cookie>,
+)
+
+/** In-app pages may also use request hosts, because they are opened with the Source's own session. */
+internal fun validateWebPageUrl(url: String, policy: SourceNetworkPolicy): HttpUrl {
+    require(NamedHostCapabilities.EXTERNAL_LINK in policy.namedCapabilities) {
+        "External link capability is not authorized"
+    }
+    val parsed = url.toHttpsUrlOrNull() ?: throw IllegalArgumentException("Web page must be HTTPS")
+    require(parsed.port == 443) { "Web page uses a non-default port" }
+    require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "Web page userinfo is forbidden" }
+    val host = parsed.host.lowercase(Locale.ROOT)
+    require(host in policy.externalExactHosts || host in policy.exactHosts) { "Web page host is not authorized" }
+    require(!host.matches(Regex("[0-9.]+")) && ':' !in host) { "Web page IP is forbidden" }
+    return parsed
+}
+
+/** A Referer only names where the user came from; it carries no credentials or fragment. */
+internal fun validateWebPageReferer(referer: String): String {
+    val parsed = referer.toHttpsUrlOrNull() ?: throw IllegalArgumentException("Referer must be HTTPS")
+    require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "Referer userinfo is forbidden" }
+    require(parsed.fragment == null) { "Referer fragment is forbidden" }
+    return parsed.toString()
+}
+
+internal fun SourceNetworkPolicy.isCredentialedRequest(url: HttpUrl): Boolean {
+    val host = url.host.lowercase(Locale.ROOT)
+    return requestRules.any { rule ->
+        rule.operation.credentialed &&
+            host in rule.exactHosts &&
+            rule.operation.pathPrefixes.any(url.encodedPath::startsWith)
+    }
 }
 
 internal fun validateResourceUrl(url: String, policy: SourceNetworkPolicy): HttpUrl {

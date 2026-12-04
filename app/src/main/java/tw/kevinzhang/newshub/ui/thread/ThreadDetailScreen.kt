@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Public
+import tw.kevinzhang.newshub.auth.WebPageGrant
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -134,6 +136,10 @@ fun ThreadDetailScreen(
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var repliesDialogForPostId by remember { mutableStateOf<String?>(null) }
+    var webPage by remember { mutableStateOf<WebPageGrant?>(null) }
+    webPage?.let { grant ->
+        InAppWebViewDialog(grant = grant, onDismiss = { webPage = null })
+    }
     var galleryRequest by remember { mutableStateOf<GalleryRequest?>(null) }
     var highlightedPostId by remember { mutableStateOf<String?>(null) }
     var preferencesMenuExpanded by remember { mutableStateOf(false) }
@@ -332,6 +338,23 @@ fun ThreadDetailScreen(
                                 expanded = preferencesMenuExpanded,
                                 onDismissRequest = { preferencesMenuExpanded = false },
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("在 WebView 中開啟") },
+                                    leadingIcon = { Icon(Icons.Default.Public, contentDescription = null) },
+                                    enabled = thread != null && !isLoading,
+                                    onClick = {
+                                        preferencesMenuExpanded = false
+                                        viewModel.requestThreadWebPage(
+                                            onReady = { webPage = it },
+                                            onRejected = {
+                                                coroutineScope.launch {
+                                                    snackbarHostState.showSnackbar(EXTERNAL_LINK_REJECTED_MESSAGE)
+                                                }
+                                            },
+                                        )
+                                    },
+                                )
+                                HorizontalDivider()
                                 DropdownMenuItem(
                                     text = { Text("時間序＋脈絡跳轉") },
                                     leadingIcon = {

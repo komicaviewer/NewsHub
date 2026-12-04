@@ -334,6 +334,17 @@ interface HostResourceProvider {
     /** Consumes a single-use handle. Call only from a direct user gesture. */
     fun consumeExternalLink(handle: ExternalLinkHandle): String
 
+    /**
+     * Issues a single-use handle for an in-app WebView page. Unlike [issueExternalLink], the URL
+     * may be on this Source's request hosts, because the Host opens it with the Source's session.
+     */
+    fun issueWebPage(
+        identity: SourceIdentity,
+        policy: SourceNetworkPolicy,
+        untrustedUrl: String,
+        untrustedReferer: String?,
+    ): ExternalLinkHandle = throw UnsupportedOperationException("In-app web pages are not supported")
+
     /** Revokes network, resource, and link capabilities for an unbound or updated Source. */
     fun revoke(identity: SourceIdentity)
 }

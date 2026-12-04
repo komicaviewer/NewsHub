@@ -27,6 +27,7 @@ import tw.kevinzhang.data.domain.CanonicalSourceIdentities
 import tw.kevinzhang.data.domain.SourceResolution
 import tw.kevinzhang.data.domain.ParagraphListConverter
 import tw.kevinzhang.data.domain.SavedPostEntity
+import tw.kevinzhang.extension_api.ExternalLinkHandle
 import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.HostResourceProvider
 import tw.kevinzhang.extension_api.AuthenticationRequiredException
@@ -44,6 +45,7 @@ import tw.kevinzhang.newshub.data.PreferenceStore
 import tw.kevinzhang.newshub.data.ReadTrackingMode
 import tw.kevinzhang.newshub.data.ReplyDisplayMode
 import tw.kevinzhang.newshub.auth.SourceSessionManager
+import tw.kevinzhang.newshub.auth.WebPageGrant
 import javax.inject.Inject
 
 private const val COMMENTS_PAGE_SIZE = 5
@@ -218,6 +220,26 @@ class ThreadDetailViewModel @Inject constructor(
                     return@launch
                 }
                 source.getWebUrl(historySummary ?: threadSummary())?.let(onReady) ?: onRejected()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                onRejected()
+            }
+        }
+    }
+
+    /** Like [requestThreadWebLink], but for the in-app WebView carrying this Source's session. */
+    fun requestThreadWebPage(onReady: (WebPageGrant) -> Unit, onRejected: () -> Unit) {
+        viewModelScope.launch {
+            try {
+                val source = cachedSource ?: resolveTrustedSource()
+                val handle = source?.getWebPageRequest(historySummary ?: threadSummary())
+                    ?.let { ExternalLinkHandle.parse(it.url) }
+                if (handle == null) {
+                    onRejected()
+                    return@launch
+                }
+                onReady(sessionManager.consumeWebPage(handle))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

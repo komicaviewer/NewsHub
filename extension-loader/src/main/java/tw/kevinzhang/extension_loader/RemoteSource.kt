@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -56,6 +57,7 @@ import tw.kevinzhang.extension_api.model.ThreadSummary
 import tw.kevinzhang.extension_api.model.ThreadFeedFilter
 import tw.kevinzhang.extension_api.model.ThreadSummaryPage
 import tw.kevinzhang.extension_api.model.ThreadSummaryPageRequest
+import tw.kevinzhang.extension_api.model.WebPageRequest
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -271,6 +273,25 @@ internal open class RemoteSource(
         call<WebUrlRequest, String?>(ExtensionProtocol.OP_WEB_URL, WebUrlRequest(summary))
             ?.let(::linkModel)
 
+    /**
+     * Returns a single-use Host handle model in [WebPageRequest.url]; the validated Referer stays
+     * with the Host binding. Extensions built before this operation fall back to the thread URL.
+     */
+    override suspend fun getWebPageRequest(summary: ThreadSummary): WebPageRequest? {
+        val request = try {
+            call<WebUrlRequest, WebPageRequest?>(ExtensionProtocol.OP_WEB_PAGE_REQUEST, WebUrlRequest(summary))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            call<WebUrlRequest, String?>(ExtensionProtocol.OP_WEB_URL, WebUrlRequest(summary))
+                ?.let { WebPageRequest(it) }
+        } ?: return null
+        val model = runCatching {
+            resourceProvider.issueWebPage(sourceIdentity, networkPolicy, request.url, request.referer).asModel()
+        }.getOrNull() ?: return null
+        return WebPageRequest(model)
+    }
+
     override suspend fun getBoardWebUrl(board: Board): String? =
         call<BoardWebUrlRequest, String?>(ExtensionProtocol.OP_BOARD_WEB_URL, BoardWebUrlRequest(board))
             ?.let(::linkModel)
@@ -351,6 +372,7 @@ private fun remoteOperationName(operation: Int): String = when (operation) {
     ExtensionProtocol.OP_THREAD_PAGE -> "thread_page"
     ExtensionProtocol.OP_COMMENTS -> "comments"
     ExtensionProtocol.OP_WEB_URL -> "web_url"
+    ExtensionProtocol.OP_WEB_PAGE_REQUEST -> "web_page_request"
     ExtensionProtocol.OP_VALIDATE_SESSION -> "validate_session"
     ExtensionProtocol.OP_BOARD_WEB_URL -> "board_web_url"
     ExtensionProtocol.OP_RUNTIME_DESCRIPTOR -> "runtime_descriptor"
