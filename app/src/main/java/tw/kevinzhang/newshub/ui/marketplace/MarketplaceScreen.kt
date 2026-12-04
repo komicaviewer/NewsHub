@@ -155,7 +155,7 @@ fun MarketplaceScreen(
 
         LazyColumn(contentPadding = innerPadding) {
             repoGroups.forEach { group ->
-                stickyHeader(key = "header_${group.repoUrl}") {
+                stickyHeader(key = "header_${group.domain.id}") {
                     Surface(color = MaterialTheme.colorScheme.surface) {
                         Row(
                             modifier = Modifier
@@ -232,7 +232,7 @@ private fun ExtensionListItem(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            val iconModel = bundledExtensionIcon(info.id, info.repositoryDomainId) ?: info.iconUrl
+            val iconModel = info.iconUrl
             if (iconModel != null) {
                 AsyncImage(
                     model = iconModel,
@@ -320,7 +320,7 @@ private fun ExtensionDetailSheet(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            val iconModel = bundledExtensionIcon(info.id, info.repositoryDomainId) ?: info.iconUrl
+            val iconModel = info.iconUrl
             if (iconModel != null) {
                 AsyncImage(
                     model = iconModel,

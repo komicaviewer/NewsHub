@@ -15,7 +15,7 @@ sys.path.insert(0, str(RELEASE_DIR))
 
 from release_contract import ReleaseContractError, parse_release_tag, validate_release_bundle
 from reserve_release_cost import CostReservationError, reserve_release
-from validate_release_source import validate_git_source, validate_production_root
+from validate_release_source import validate_git_source
 
 
 def bundle(**overrides: object) -> str:
@@ -79,32 +79,6 @@ class ReleaseContractTest(unittest.TestCase):
                 Path("/workspace"), "v0.0.12", expected,
                 run=runner("https://github.com/komicaviewer/NewsHub", "c" * 40),
             )
-
-    def test_production_root_must_exist_and_must_not_equal_debug_fixture(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            production = root / "marketplace/src/main/assets/extension-root.json"
-            debug = root / "marketplace/src/debug/assets/extension-root.json"
-            debug.parent.mkdir(parents=True)
-            fixture = json.dumps({"signatures": [{"keyid": "test", "sig": "test"}], "signed": {"_type": "root"}})
-            debug.write_text(fixture)
-            with self.assertRaises(ReleaseContractError):
-                validate_production_root(root)
-            production.parent.mkdir(parents=True)
-            production.write_text(fixture)
-            with self.assertRaises(ReleaseContractError):
-                validate_production_root(root)
-
-    def test_distinct_production_root_is_accepted(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            production = root / "marketplace/src/main/assets/extension-root.json"
-            debug = root / "marketplace/src/debug/assets/extension-root.json"
-            production.parent.mkdir(parents=True)
-            debug.parent.mkdir(parents=True)
-            production.write_text(json.dumps({"signatures": [{"keyid": "production", "sig": "test"}], "signed": {"_type": "root"}}))
-            debug.write_text(json.dumps({"signatures": [{"keyid": "debug", "sig": "test"}], "signed": {"_type": "root"}}))
-            validate_production_root(root)
 
     def test_semver_maps_to_android_version(self) -> None:
         version = parse_release_tag("v2.34.56")

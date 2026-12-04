@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.Proxy
 
-/** Maps trusted virtual repository URLs to a bounded public-HTTPS or GitHub Contents request. */
+/** Maps virtual repository URLs to a bounded public-HTTPS or GitHub Contents request. */
 internal class RepositoryContentTransport(
     baseClient: OkHttpClient,
     private val canonicalBaseUrl: String,
@@ -27,16 +27,9 @@ internal class RepositoryContentTransport(
         .cache(null)
         .build()
 
-    suspend fun fetchRequired(virtualUrl: HttpUrl, maxBytes: Long): ByteArray =
-        fetch(virtualUrl, maxBytes, optional = false)
-            ?: throw IOException("Repository response is empty")
-
-    suspend fun fetchOptional(virtualUrl: HttpUrl, maxBytes: Long): ByteArray? =
-        fetch(virtualUrl, maxBytes, optional = true)
-
-    private suspend fun fetch(virtualUrl: HttpUrl, maxBytes: Long, optional: Boolean): ByteArray? {
+    suspend fun fetchRequired(virtualUrl: HttpUrl, maxBytes: Long): ByteArray {
         if (!isWithinRepositoryBase(repositoryBaseUrl, virtualUrl)) {
-            throw TrustedMetadataException("Repository URL escaped its trust domain")
+            throw RepositoryException("Repository URL escaped its repository")
         }
         require(maxBytes >= 0) { "Negative repository response limit" }
         val credential = if (access.kind == RepositoryAccessKind.GITHUB_CONTENTS) credentialProvider()
@@ -54,7 +47,7 @@ internal class RepositoryContentTransport(
         try { return call.execute().use { response ->
             credential?.ensureCurrent()
             if (response.request.url != request.url || response.isRedirect) {
-                throw TrustedMetadataException("Repository request URL changed")
+                throw RepositoryException("Repository request URL changed")
             }
             if (response.code == 429 || (response.code == 403 &&
                 (response.header("X-RateLimit-Remaining") == "0" || response.header("Retry-After") != null))) {
@@ -66,7 +59,6 @@ internal class RepositoryContentTransport(
                     RepositoryAccessFailureReason.CREDENTIAL_REJECTED,
                 )
             }
-            if (optional && response.code == 404) return@use null
             if (access.kind == RepositoryAccessKind.GITHUB_CONTENTS && response.code == 404) {
                 throw RepositoryAccessRequiredException(
                     domainId,
@@ -78,7 +70,7 @@ internal class RepositoryContentTransport(
             }
             val declaredLength = response.body?.contentLength() ?: -1L
             if (declaredLength > maxBytes) {
-                throw TrustedMetadataException("Repository response exceeds size limit")
+                throw RepositoryException("Repository response exceeds size limit")
             }
             val bytes = response.body?.boundedRepositoryBytes(maxBytes)
                 ?: throw IOException("Repository response is empty")
@@ -96,7 +88,7 @@ internal class RepositoryContentTransport(
         val requestedSegments = virtualUrl.pathSegments.filter(String::isNotEmpty)
         val relativeSegments = requestedSegments.drop(baseSegments.size)
         if (relativeSegments.isEmpty() || relativeSegments.any { it.isEmpty() || it == "." || it == ".." }) {
-            throw TrustedMetadataException("Repository content path is invalid")
+            throw RepositoryException("Repository content path is invalid")
         }
         val apiUrl = GITHUB_API_BASE.newBuilder()
             .addPathSegment("repos")
@@ -134,7 +126,7 @@ private fun okhttp3.ResponseBody.boundedRepositoryBytes(limit: Long): ByteArray 
             val read = input.read(buffer)
             if (read < 0) break
             total += read
-            if (total > limit) throw TrustedMetadataException("Repository response exceeds size limit")
+            if (total > limit) throw RepositoryException("Repository response exceeds size limit")
             output.write(buffer, 0, read)
         }
         return output.toByteArray()
