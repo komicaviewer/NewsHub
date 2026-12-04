@@ -13,6 +13,7 @@ import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.AuthenticationRequiredException
 import tw.kevinzhang.extension_api.model.Board
 import tw.kevinzhang.extension_api.model.ThreadSummary
+import tw.kevinzhang.extension_api.model.ThreadSummaryPage
 import tw.kevinzhang.extension_api.model.ThreadSummaryPageRequest
 
 data class SourceLoadFailure(
@@ -27,6 +28,8 @@ class MergedTimelinePagingSource(
     private val onAuthenticationRequired: (String) -> Unit,
     private val feedFiltersBySource: Map<String, Map<String, String>> = emptyMap(),
     private val onSourceLoadFailures: (List<SourceLoadFailure>) -> Unit = {},
+    private val pageCache: TimelinePageCache = TimelinePageCache(),
+    private val sessionEpoch: (String) -> String? = { null },
 ) : PagingSource<Int, ThreadSummary>() {
 
     /** Forward-only cursor snapshots keyed by Paging's synthetic page number. */
@@ -58,14 +61,13 @@ class MergedTimelinePagingSource(
                             if (page > 1 && cursorKey !in pageCursors) {
                                 SourceTimelineResult.Success(emptyList(), cursorKey, null)
                             } else {
-                                val result = source.getThreadSummaryPage(
-                                    ThreadSummaryPageRequest(
-                                        board = board,
-                                        filters = feedFiltersBySource[sourceId].orEmpty(),
-                                        pageToken = pageCursors[cursorKey],
-                                        pageSize = params.loadSize.coerceAtLeast(1),
-                                    ),
+                                val request = ThreadSummaryPageRequest(
+                                    board = board,
+                                    filters = feedFiltersBySource[sourceId].orEmpty(),
+                                    pageToken = pageCursors[cursorKey],
+                                    pageSize = params.loadSize.coerceAtLeast(1),
                                 )
+                                val result = loadBoardPage(source, entity.sourceKey, request)
                                 SourceTimelineResult.Success(
                                     summaries = result.summaries.map { it.copy(sourceIconUrl = source.iconUrl) },
                                     cursorKey = cursorKey,
@@ -110,6 +112,25 @@ class MergedTimelinePagingSource(
             prevKey = if (page == 1) null else page - 1,
             nextKey = if (sorted.isEmpty() || nextCursors.isEmpty()) null else page + 1,
         )
+    }
+
+    private suspend fun loadBoardPage(
+        source: Source,
+        sourceKey: String,
+        request: ThreadSummaryPageRequest,
+    ): ThreadSummaryPage {
+        // Read the epoch before the request so a session change mid-flight leaves the entry unused.
+        val key = sessionEpoch(source.id)?.let { epoch ->
+            TimelinePageKey(
+                sourceKey = sourceKey,
+                sessionEpoch = epoch,
+                boardUrl = request.board.url,
+                filters = request.filters,
+                pageToken = request.pageToken,
+                pageSize = request.pageSize,
+            )
+        } ?: return source.getThreadSummaryPage(request)
+        return pageCache[key] ?: source.getThreadSummaryPage(request).also { pageCache[key] = it }
     }
 
     private sealed interface SourceTimelineResult {
