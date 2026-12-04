@@ -94,12 +94,8 @@ fun SavedPostDetailScreen(
                     IconButton(
                         onClick = {
                             viewModel.requestWebLink(
-                                onReady = { handle ->
-                                    val opened = openExternalLink(
-                                        handle,
-                                        viewModel.resourceProvider::consumeExternalLink,
-                                        uriHandler::openUri,
-                                    )
+                                onReady = { url ->
+                                    val opened = openExternalLink(url, uriHandler::openUri)
                                     if (!opened) {
                                         coroutineScope.launch {
                                             snackbarHostState.showSnackbar(EXTERNAL_LINK_REJECTED_MESSAGE)

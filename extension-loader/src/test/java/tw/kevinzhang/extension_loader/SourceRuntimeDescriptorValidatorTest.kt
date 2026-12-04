@@ -5,20 +5,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.kevinzhang.extension_api.ExtensionProtocol
-import tw.kevinzhang.extension_api.NetworkOperationPolicy
-import tw.kevinzhang.extension_api.NetworkOperations
 import tw.kevinzhang.extension_api.AuthSpec
 import tw.kevinzhang.extension_api.OAuthAuthDescriptor
 import tw.kevinzhang.extension_api.OAuth1AuthDescriptor
-import tw.kevinzhang.extension_api.SourceNetworkPolicy
-import tw.kevinzhang.extension_api.ResourceNetworkRule
-import tw.kevinzhang.extension_api.NetworkRequestRule
 import tw.kevinzhang.extension_api.SourceRuntimeDescriptor
 import tw.kevinzhang.extension_api.WebCookieAuthDescriptor
 
 class SourceRuntimeDescriptorValidatorTest {
     @Test fun `preserves flags icon complete authentication spec and optional user agent`() {
-        val validated = validateSourceRuntimeDescriptor(validRuntime(), manifest(), policy())
+        val validated = validateSourceRuntimeDescriptor(validRuntime(), manifest())
 
         assertEquals(7, validated.sourceVersion)
         assertEquals("https://cdn.example.com/icon.png", validated.iconUrl)
@@ -47,7 +42,7 @@ class SourceRuntimeDescriptorValidatorTest {
             supportsThreadSummaryPages = true,
         )
 
-        val validated = validateSourceRuntimeDescriptor(runtime, manifest(), policy())
+        val validated = validateSourceRuntimeDescriptor(runtime, manifest())
 
         assertEquals(
             AuthSpec.OAuth(
@@ -81,18 +76,27 @@ class SourceRuntimeDescriptorValidatorTest {
 
         assertEquals(
             AuthSpec.OAuth1("plurk", "plurk-mobile"),
-            validateSourceRuntimeDescriptor(runtime, manifest(), policy()).authSpec,
+            validateSourceRuntimeDescriptor(runtime, manifest()).authSpec,
         )
         assertInvalid(runtime.copy(oauthAuth = OAuthAuthDescriptor("reddit", "reddit-installed", setOf("read"))))
     }
 
-    @Test fun `rejects URLs hosts origins domains and user agents outside canonical signed surface`() {
+    @Test fun `accepts icon on any canonical https host`() {
+        assertEquals(
+            "https://images.other.example/icon.png",
+            validateSourceRuntimeDescriptor(
+                validRuntime().copy(iconUrl = "https://images.other.example/icon.png"),
+                manifest(),
+            ).iconUrl,
+        )
+    }
+
+    @Test fun `rejects URLs hosts origins domains and user agents outside canonical surface`() {
         val auth = requireNotNull(validRuntime().webCookieAuth)
         listOf(
-            validRuntime().copy(iconUrl = "https://evil.example/icon.png"),
             validRuntime().copy(iconUrl = "http://cdn.example.com/icon.png"),
+            validRuntime().copy(iconUrl = "https://203.0.113.5/icon.png"),
             validRuntime().copy(webCookieAuth = auth.copy(loginUrl = "https://evil.example/sign-in")),
-            validRuntime().copy(webCookieAuth = auth.copy(allowedHosts = auth.allowedHosts + "evil.example")),
             validRuntime().copy(webCookieAuth = auth.copy(allowedHosts = setOf("Login.example.com"))),
             validRuntime().copy(webCookieAuth = auth.copy(cookieOrigins = setOf("https://login.example.com/path"))),
             validRuntime().copy(webCookieAuth = auth.copy(cookieOrigins = setOf("https://login.example.com?query=1"))),
@@ -109,52 +113,6 @@ class SourceRuntimeDescriptorValidatorTest {
                 webCookieAuth = null,
                 webLoginUserAgent = "Browser/1.0",
             ),
-        )
-    }
-
-    @Test fun `credentialed resource user agent must exactly match signed policy and WebView`() {
-        val operation = NetworkOperationPolicy(
-            name = NetworkOperations.SOURCE_READ,
-            methods = setOf("GET"),
-            pathPrefixes = setOf("/"),
-        )
-        val signedPolicy = policy().copy(
-            exactHosts = setOf("api.example.com"),
-            operations = emptyMap(),
-            policyVersion = 3,
-            resourceExactHosts = setOf("api.example.com", "cdn.example.com"),
-            requestRules = listOf(NetworkRequestRule(setOf("api.example.com"), operation)),
-            resourceRules = listOf(
-                ResourceNetworkRule(
-                    setOf("api.example.com"),
-                    credentialed = true,
-                    userAgent = "NewsHub Extension Browser/1.0",
-                ),
-                ResourceNetworkRule(setOf("cdn.example.com")),
-            ),
-        )
-
-        assertEquals(
-            "NewsHub Extension Browser/1.0",
-            validateSourceRuntimeDescriptor(validRuntime(), manifest(), signedPolicy).webLoginUserAgent,
-        )
-        assertTrue(
-            runCatching {
-                validateSourceRuntimeDescriptor(
-                    validRuntime().copy(webLoginUserAgent = "Other Browser/1.0"),
-                    manifest(),
-                    signedPolicy,
-                )
-            }.isFailure,
-        )
-        assertTrue(
-            runCatching {
-                validateSourceRuntimeDescriptor(
-                    validRuntime().copy(webCookieAuth = null, webLoginUserAgent = null),
-                    manifest(),
-                    signedPolicy,
-                )
-            }.isFailure,
         )
     }
 
@@ -195,7 +153,7 @@ class SourceRuntimeDescriptorValidatorTest {
     }
 
     private fun assertInvalid(runtime: SourceRuntimeDescriptor) {
-        assertTrue(runCatching { validateSourceRuntimeDescriptor(runtime, manifest(), policy()) }.isFailure)
+        assertTrue(runCatching { validateSourceRuntimeDescriptor(runtime, manifest()) }.isFailure)
     }
 
     private fun validRuntime() = SourceRuntimeDescriptor(
@@ -228,19 +186,4 @@ class SourceRuntimeDescriptorValidatorTest {
         baseUrl = "https://api.example.com",
         protocol = ExtensionProtocol.VERSION,
     )
-
-    private fun policy(): SourceNetworkPolicy {
-        val operation = NetworkOperationPolicy(
-            name = NetworkOperations.SOURCE_READ,
-            methods = setOf("GET"),
-            pathPrefixes = setOf("/"),
-        )
-        return SourceNetworkPolicy(
-            exactHosts = setOf("api.example.com"),
-            operations = mapOf(NetworkOperations.SOURCE_READ to operation),
-            resourceExactHosts = setOf("cdn.example.com"),
-            externalExactHosts = emptySet(),
-            authExactHosts = setOf("login.example.com", "api.example.com"),
-        )
-    }
 }

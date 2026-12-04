@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -16,6 +15,8 @@ import kotlinx.coroutines.ensureActive
 import tw.kevinzhang.extension_loader.ExtensionManager
 import tw.kevinzhang.marketplace.MarketplaceRepository
 import tw.kevinzhang.marketplace.RepositoryAccessRequiredException
+import tw.kevinzhang.marketplace.RepositoryDomain
+import tw.kevinzhang.marketplace.RepositoryDomainState
 import tw.kevinzhang.marketplace.data.ExtensionInfo
 import tw.kevinzhang.marketplace.data.InstallState
 import tw.kevinzhang.marketplace.data.InstallStep
@@ -25,7 +26,7 @@ import tw.kevinzhang.newshub.repo.RepositoryAccessStatusStore
 import javax.inject.Inject
 
 data class RepoGroup(
-    val repoUrl: String,
+    val domain: RepositoryDomain,
     val metadata: RepoMetadata,
     val extensions: List<ExtensionInfo>,
 )
@@ -38,8 +39,9 @@ class MarketplaceViewModel @Inject constructor(
     private val accessStatusStore: RepositoryAccessStatusStore,
 ) : ViewModel() {
 
-    val repoUrls = repoRepository.getRepoUrls()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    private val activeDomains = repoRepository.getRepositoryDomains()
+        .map { domains -> domains.filter { it.state == RepositoryDomainState.ACTIVE } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** 已安裝的 extension package names，供 UI 做 reactive recomposition key */
     val installedPackageNames = extensionManager.installedExtensions
@@ -61,7 +63,7 @@ class MarketplaceViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            repoUrls.collect { refresh() }
+            activeDomains.collect { refresh() }
         }
     }
 
@@ -70,22 +72,22 @@ class MarketplaceViewModel @Inject constructor(
             _isLoading.value = true
             _repoGroups.value = emptyList()
             try {
-                val urls = repoUrls.value
-                if (urls.isEmpty()) return@launch
-                val groups = urls.mapNotNull { url ->
+                val domains = activeDomains.value
+                if (domains.isEmpty()) return@launch
+                val groups = domains.mapNotNull { domain ->
                     try {
-                        val metadata = marketplaceRepository.fetchRepoMetadata(url)
-                        val extensions = marketplaceRepository.fetchExtensions(url)
-                        domainIdFor(url)?.let(accessStatusStore::clear)
-                        RepoGroup(repoUrl = url, metadata = metadata, extensions = extensions)
+                        val metadata = marketplaceRepository.fetchRepoMetadata(domain)
+                        val extensions = marketplaceRepository.fetchExtensions(domain)
+                        accessStatusStore.clear(domain.id)
+                        RepoGroup(domain = domain, metadata = metadata, extensions = extensions)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: RepositoryAccessRequiredException) {
-                        (e.domainId ?: domainIdFor(url))?.let(accessStatusStore::requireAccess)
+                        accessStatusStore.requireAccess(domain.id)
                         _error.value = "私人來源需要重新授權，請前往管理來源更新 token。"
                         null
                     } catch (e: Exception) {
-                        _error.value = "Failed to load $url: ${e.message}"
+                        _error.value = "Failed to load ${domain.canonicalBaseUrl}: ${e.message}"
                         null
                     }
                 }
@@ -107,8 +109,9 @@ class MarketplaceViewModel @Inject constructor(
         viewModelScope.launch {
             setStep(info.id, InstallStep.DOWNLOADING)
             try {
-                marketplaceRepository.withRepositoryAccess(info.repositoryDomainId) {
-                    val apkFile = marketplaceRepository.downloadApk(info)
+                val domain = _repoGroups.value.first { it.domain.id == info.repositoryDomainId }.domain
+                marketplaceRepository.withRepositoryAccess(domain) {
+                    val apkFile = marketplaceRepository.downloadApk(domain, info)
                     try {
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         setStep(info.id, InstallStep.INSTALLING)
@@ -137,7 +140,7 @@ class MarketplaceViewModel @Inject constructor(
     fun addRepo(url: String) {
         viewModelScope.launch {
             try {
-                marketplaceRepository.fetchRepoMetadata(url)
+                marketplaceRepository.validateRepository(RepositoryDomain.create(url), credential = null)
                 repoRepository.addRepoUrl(url)
             } catch (e: CancellationException) {
                 throw e
@@ -156,9 +159,4 @@ class MarketplaceViewModel @Inject constructor(
     private fun setStep(pkg: String, step: InstallStep) {
         _installSteps.update { it + (pkg to step) }
     }
-
-    private suspend fun domainIdFor(repoUrl: String): String? =
-        repoRepository.getRepositoryDomains().first()
-            .singleOrNull { it.canonicalBaseUrl == repoUrl }
-            ?.id
 }

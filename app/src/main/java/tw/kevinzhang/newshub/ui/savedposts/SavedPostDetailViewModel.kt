@@ -14,7 +14,6 @@ import tw.kevinzhang.data.SavedPostAssetStore
 import tw.kevinzhang.data.SourceIdentityRepository
 import tw.kevinzhang.data.domain.CanonicalSourceIdentities
 import tw.kevinzhang.data.domain.SourceResolution
-import tw.kevinzhang.extension_api.HostResourceProvider
 import tw.kevinzhang.extension_loader.ExtensionLoader
 import javax.inject.Inject
 
@@ -24,7 +23,6 @@ class SavedPostDetailViewModel @Inject constructor(
     private val savedPostAssetStore: SavedPostAssetStore,
     private val sourceIdentityRepository: SourceIdentityRepository,
     private val extensionLoader: ExtensionLoader,
-    internal val resourceProvider: HostResourceProvider,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val sourceKey: String = checkNotNull(savedStateHandle["sourceKey"])
@@ -46,7 +44,7 @@ class SavedPostDetailViewModel @Inject constructor(
         }
     }
 
-    /** Resolves the current trusted Source and asks it for a new single-use Host link handle. */
+    /** Resolves the current trusted Source and asks it for the thread's web URL. */
     fun requestWebLink(onReady: (String) -> Unit, onRejected: () -> Unit) {
         viewModelScope.launch {
             try {

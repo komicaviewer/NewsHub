@@ -2,21 +2,17 @@ package tw.kevinzhang.newshub.auth
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import tw.kevinzhang.extension_api.NetworkOperationPolicy
 import tw.kevinzhang.extension_api.NetworkOperations
-import tw.kevinzhang.extension_api.NetworkRequestRule
-import tw.kevinzhang.extension_api.ResourceNetworkRule
-import tw.kevinzhang.extension_api.SourceNetworkPolicy
 import tw.kevinzhang.extension_api.SourceNetworkRequest
 import tw.kevinzhang.extension_api.SourceNetworkResponse
 import tw.kevinzhang.extension_api.SourceIdentity
 import tw.kevinzhang.extension_api.SourceFailureCode
 import tw.kevinzhang.extension_api.SourceFailureException
-import tw.kevinzhang.extension_api.NamedHostCapabilities
 import tw.kevinzhang.extension_api.ExtensionProtocol
 import tw.kevinzhang.extension_api.ExtensionWireJson
 import tw.kevinzhang.extension_api.EynyChallengeProof
@@ -24,35 +20,37 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 
 class SourceNetworkBrokerTest {
-    private val policy = SourceNetworkPolicy(
-        exactHosts = setOf("news.example"),
-        operations = emptyMap(),
-        policyVersion = 2,
-        resourceExactHosts = emptySet(),
-        externalExactHosts = emptySet(),
-        authExactHosts = emptySet(),
-        requestRules = listOf(
-            NetworkRequestRule(
-                exactHosts = setOf("news.example"),
-                operation = NetworkOperationPolicy(
-                    name = NetworkOperations.SOURCE_READ,
-                    methods = setOf("GET"),
-                    pathPrefixes = setOf("/threads/"),
-                    credentialed = true,
-                ),
-            ),
-        ),
-    )
-
-    @Test fun `accepts exact authorized read operation`() {
-        val url = validateSourceNetworkRequest(
-            SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "https://news.example/threads/123"),
-            policy,
+    @Test fun `accepts any public https host`() {
+        listOf(
+            "https://news.example/threads/123",
+            "https://cdn.other-site.example/images/a.png?size=large",
+            "https://api.example.org/",
+        ).forEach { candidate ->
+            val url = validateSourceNetworkRequest(
+                SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", candidate),
+            )
+            assertEquals(candidate.toHttpUrl(), url)
+        }
+        assertEquals(
+            "news.example",
+            validateSourceNetworkRequest(
+                SourceNetworkRequest(NetworkOperations.SOURCE_READ, "HEAD", "https://news.example/"),
+            ).host,
         )
-        assertEquals("news.example", url.host)
+    }
+
+    @Test fun `broker requests always carry this Source's own cookie jar`() {
+        val jar = RecordingCookieJar()
+        val client = sourceRequestClient(OkHttpClient(), jar)
+
+        assertSame(jar, client.cookieJar)
+        assertFalse(client.followRedirects)
+        assertFalse(client.followSslRedirects)
+        assertEquals(null, client.cache)
     }
 
     @Test fun `only bearer 401 is eligible for one refresh retry`() {
@@ -68,39 +66,68 @@ class SourceNetworkBrokerTest {
         assertFalse(shouldRetryBearer401(bearer, networkResponse(403)))
     }
 
-    @Test fun `rejects same-host mutation confused deputy`() {
+    @Test fun `rejects mutation methods and request bodies`() {
         assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "DELETE", "https://news.example/threads/123"))
-    }
-
-    @Test fun `rejects private or untrusted destinations and credential headers`() {
-        assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "https://127.0.0.1/threads/123"))
-        assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "https://metadata.google.internal/threads/123"))
+        assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "POST", "https://news.example/threads/123"))
+        assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "get", "https://news.example/threads/123"))
         assertRejected(
             SourceNetworkRequest(
                 NetworkOperations.SOURCE_READ,
                 "GET",
                 "https://news.example/threads/123",
-                headers = mapOf("Cookie" to "session=stolen"),
+                body = ByteArray(1),
             ),
         )
     }
 
-    @Test fun `rejects same host route outside operation policy`() {
-        assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "https://news.example/delete-account"))
+    @Test fun `rejects unsafe transports and credential headers`() {
+        assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "http://news.example/threads/123"))
+        assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "https://news.example:8443/threads/123"))
+        assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "https://u:p@news.example/threads/123"))
+        assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "https://127.0.0.1/threads/123"))
+        assertRejected(SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "https://[::1]/threads/123"))
+        listOf("Cookie", "Authorization", "Host", "Proxy-Authorization").forEach { header ->
+            assertRejected(
+                SourceNetworkRequest(
+                    NetworkOperations.SOURCE_READ,
+                    "GET",
+                    "https://news.example/threads/123",
+                    headers = mapOf(header to "session=stolen"),
+                ),
+            )
+        }
     }
 
-    @Test fun `host policy failure exposes only bounded host evidence`() {
+    @Test fun `bounds extension headers`() {
+        assertRejected(
+            SourceNetworkRequest(
+                NetworkOperations.SOURCE_READ,
+                "GET",
+                "https://news.example/",
+                headers = (1..25).associate { "X-Header-$it" to "v" },
+            ),
+        )
+        assertRejected(
+            SourceNetworkRequest(
+                NetworkOperations.SOURCE_READ,
+                "GET",
+                "https://news.example/",
+                headers = mapOf("X-Header" to "a\r\nInjected: 1"),
+            ),
+        )
+    }
+
+    @Test fun `transport failure exposes only bounded host evidence`() {
         val error = runCatching {
             validateSourceNetworkRequest(
-                SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "https://evil.example/private?token=secret"),
-                policy,
+                SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "http://evil.example/private?token=secret"),
             )
         }.exceptionOrNull() as SourceFailureException
 
         assertEquals(SourceFailureCode.HOST_POLICY, error.failure.code)
         assertEquals(NetworkOperations.SOURCE_READ, error.failure.operation)
         assertEquals("evil.example", error.failure.observedHost)
-        assertEquals(listOf("news.example"), error.failure.allowedHosts)
+        assertTrue(error.failure.allowedHosts.isEmpty())
         assertFalse(error.toString().contains("private"))
         assertFalse(error.toString().contains("secret"))
     }
@@ -108,11 +135,9 @@ class SourceNetworkBrokerTest {
     @Test fun `follows each supported same-origin redirect status`() {
         listOf(301, 302, 307, 308).forEach { redirectStatus ->
             val request = sourceReadRequest("https://news.example/threads/start")
-            val initial = authorizeSourceNetworkRequest(request, policy)
             val requestedUrls = mutableListOf<String>()
 
-            val response = followAuthorizedSourceRedirects(request, initial, policy) { url, credentialed ->
-                assertTrue(credentialed)
+            val response = followSourceRedirects(request, request.url.toHttpUrl()) { url ->
                 requestedUrls += url.toString()
                 if (requestedUrls.size == 1) {
                     networkResponse(redirectStatus, "/threads/final")
@@ -134,10 +159,9 @@ class SourceNetworkBrokerTest {
 
     @Test fun `resolves protocol-relative redirect on the same origin`() {
         val request = sourceReadRequest("https://news.example/threads/start")
-        val initial = authorizeSourceNetworkRequest(request, policy)
         val requestedUrls = mutableListOf<String>()
 
-        val response = followAuthorizedSourceRedirects(request, initial, policy) { url, _ ->
+        val response = followSourceRedirects(request, request.url.toHttpUrl()) { url ->
             requestedUrls += url.toString()
             if (requestedUrls.size == 1) {
                 networkResponse(302, "//news.example/threads/final?generation=2")
@@ -155,10 +179,9 @@ class SourceNetworkBrokerTest {
 
     @Test fun `returns cross-origin redirect without following it`() {
         val request = sourceReadRequest("https://news.example/threads/start")
-        val initial = authorizeSourceNetworkRequest(request, policy)
         var requestCount = 0
 
-        val response = followAuthorizedSourceRedirects(request, initial, policy) { _, _ ->
+        val response = followSourceRedirects(request, request.url.toHttpUrl()) { _ ->
             requestCount += 1
             networkResponse(302, "https://other.example/threads/final")
         }
@@ -170,10 +193,9 @@ class SourceNetworkBrokerTest {
 
     @Test fun `rejects insecure cross-origin redirect`() {
         val request = sourceReadRequest("https://news.example/threads/start")
-        val initial = authorizeSourceNetworkRequest(request, policy)
 
         val failure = captureSourceFailure {
-            followAuthorizedSourceRedirects(request, initial, policy) { _, _ ->
+            followSourceRedirects(request, request.url.toHttpUrl()) { _ ->
                 networkResponse(302, "http://other.example/threads/final")
             }
         }
@@ -182,29 +204,12 @@ class SourceNetworkBrokerTest {
         assertEquals("other.example", failure.failure.observedHost)
     }
 
-    @Test fun `rejects redirect outside the authorized path`() {
-        val request = sourceReadRequest("https://news.example/threads/start")
-        val initial = authorizeSourceNetworkRequest(request, policy)
-        var requestCount = 0
-
-        val failure = captureSourceFailure {
-            followAuthorizedSourceRedirects(request, initial, policy) { _, _ ->
-                requestCount += 1
-                networkResponse(301, "/delete-account")
-            }
-        }
-
-        assertEquals(SourceFailureCode.HOST_POLICY, failure.failure.code)
-        assertEquals(1, requestCount)
-    }
-
     @Test fun `stops a redirect loop without leaking the URL`() {
         val request = sourceReadRequest("https://news.example/threads/start")
-        val initial = authorizeSourceNetworkRequest(request, policy)
         var requestCount = 0
 
         val failure = captureSourceFailure {
-            followAuthorizedSourceRedirects(request, initial, policy) { _, _ ->
+            followSourceRedirects(request, request.url.toHttpUrl()) { _ ->
                 requestCount += 1
                 when (requestCount) {
                     1 -> networkResponse(302, "/threads/next")
@@ -221,11 +226,10 @@ class SourceNetworkBrokerTest {
     @Test fun `missing or malformed redirect location is site unavailable`() {
         listOf<String?>(null, "https://[invalid").forEach { location ->
             val request = sourceReadRequest("https://news.example/threads/start")
-            val initial = authorizeSourceNetworkRequest(request, policy)
             var requestCount = 0
 
             val failure = captureSourceFailure {
-                followAuthorizedSourceRedirects(request, initial, policy) { _, _ ->
+                followSourceRedirects(request, request.url.toHttpUrl()) { _ ->
                     requestCount += 1
                     networkResponse(302, location)
                 }
@@ -238,11 +242,10 @@ class SourceNetworkBrokerTest {
 
     @Test fun `stops before issuing a sixth redirected request`() {
         val request = sourceReadRequest("https://news.example/threads/start")
-        val initial = authorizeSourceNetworkRequest(request, policy)
         var requestCount = 0
 
         val failure = captureSourceFailure {
-            followAuthorizedSourceRedirects(request, initial, policy) { _, _ ->
+            followSourceRedirects(request, request.url.toHttpUrl()) { _ ->
                 requestCount += 1
                 networkResponse(302, "/threads/hop-$requestCount")
             }
@@ -250,47 +253,6 @@ class SourceNetworkBrokerTest {
 
         assertEquals(SourceFailureCode.SITE_UNAVAILABLE, failure.failure.code)
         assertEquals(MAX_SOURCE_REDIRECTS + 1, requestCount)
-    }
-
-    @Test fun `redirect cannot cross into a credentialed request rule`() {
-        val publicRule = NetworkRequestRule(
-            exactHosts = setOf("news.example"),
-            operation = NetworkOperationPolicy(
-                name = NetworkOperations.SOURCE_READ,
-                methods = setOf("GET"),
-                pathPrefixes = setOf("/public/"),
-                credentialed = false,
-            ),
-        )
-        val privateRule = NetworkRequestRule(
-            exactHosts = setOf("news.example"),
-            operation = NetworkOperationPolicy(
-                name = NetworkOperations.SOURCE_READ,
-                methods = setOf("GET"),
-                pathPrefixes = setOf("/private/"),
-                credentialed = true,
-            ),
-        )
-        val scopedPolicy = SourceNetworkPolicy(
-            exactHosts = setOf("news.example"),
-            operations = emptyMap(),
-            policyVersion = 2,
-            requestRules = listOf(publicRule, privateRule),
-        )
-        val request = sourceReadRequest("https://news.example/public/start")
-        val initial = authorizeSourceNetworkRequest(request, scopedPolicy)
-        var requestCount = 0
-
-        val failure = captureSourceFailure {
-            followAuthorizedSourceRedirects(request, initial, scopedPolicy) { _, credentialed ->
-                assertFalse(credentialed)
-                requestCount += 1
-                networkResponse(302, "/private/account")
-            }
-        }
-
-        assertEquals(SourceFailureCode.HOST_POLICY, failure.failure.code)
-        assertEquals(1, requestCount)
     }
 
     @Test fun `PTT capability reveals only the fixed consent predicate`() {
@@ -308,11 +270,6 @@ class SourceNetworkBrokerTest {
                 "trusted-signer",
                 "tw.kevinzhang.newshub.extension.ptt",
             ),
-            policy = SourceNetworkPolicy(
-                exactHosts = setOf("www.ptt.cc"),
-                operations = emptyMap(),
-                namedCapabilities = setOf(NamedHostCapabilities.PTT_ADULT_CONSENT_STATUS),
-            ),
             cookieJar = jar,
             operation = ExtensionProtocol.COOKIE_OP_PTT_ADULT_CONSENT_STATUS,
             payload = "{}",
@@ -325,11 +282,6 @@ class SourceNetworkBrokerTest {
         assertNamedRejected {
             executeNamedCookieOperation(
                 identity = SourceIdentity("attacker.package", "trusted-signer", "attacker.source"),
-                policy = SourceNetworkPolicy(
-                    exactHosts = setOf("www.ptt.cc"),
-                    operations = emptyMap(),
-                    namedCapabilities = setOf(NamedHostCapabilities.PTT_ADULT_CONSENT_STATUS),
-                ),
                 cookieJar = RecordingCookieJar(),
                 operation = ExtensionProtocol.COOKIE_OP_PTT_ADULT_CONSENT_STATUS,
                 payload = "{}",
@@ -346,11 +298,6 @@ class SourceNetworkBrokerTest {
         )
         val result = executeNamedCookieOperation(
             identity = SourceIdentity(PTT_PACKAGE_FOR_TEST, "trusted-signer", PTT_SOURCE_FOR_TEST),
-            policy = SourceNetworkPolicy(
-                exactHosts = setOf("www.ptt.cc"),
-                operations = emptyMap(),
-                namedCapabilities = setOf(NamedHostCapabilities.PTT_ADULT_CONSENT_STATUS),
-            ),
             cookieJar = jar,
             operation = ExtensionProtocol.COOKIE_OP_PTT_ADULT_CONSENT_STATUS,
             payload = "{}",
@@ -365,15 +312,9 @@ class SourceNetworkBrokerTest {
                     .hostOnlyDomain("www.ptt.cc").path("/").secure().build(),
             ),
         )
-        val policy = SourceNetworkPolicy(
-            exactHosts = setOf("www.ptt.cc"),
-            operations = emptyMap(),
-            namedCapabilities = setOf(NamedHostCapabilities.PTT_ADULT_CONSENT_STATUS),
-        )
         val devIdentity = SourceIdentity("$PTT_PACKAGE_FOR_TEST.debug", "trusted-signer", PTT_SOURCE_FOR_TEST)
         val result = executeNamedCookieOperation(
             identity = devIdentity,
-            policy = policy,
             cookieJar = jar,
             operation = ExtensionProtocol.COOKIE_OP_PTT_ADULT_CONSENT_STATUS,
             payload = "{}",
@@ -383,242 +324,12 @@ class SourceNetworkBrokerTest {
         assertThrows(IllegalArgumentException::class.java) {
             executeNamedCookieOperation(
                 identity = devIdentity,
-                policy = policy,
-                cookieJar = jar,
+                    cookieJar = jar,
                 operation = ExtensionProtocol.COOKIE_OP_PTT_ADULT_CONSENT_STATUS,
                 payload = "{}",
                 packageSuffix = "",
             )
         }
-    }
-
-    @Test fun `external link accepts any http or https url for the browser`() {
-        val linkPolicy = SourceNetworkPolicy(
-            exactHosts = setOf("news.example"),
-            operations = emptyMap(),
-            namedCapabilities = setOf(NamedHostCapabilities.EXTERNAL_LINK),
-        )
-        listOf(
-            "https://news.example/thread/1",
-            "http://news.example/thread/1",
-            "https://gnn.gamer.com.tw/detail.php?sn=1",
-            "http://other.example:8080/a",
-        ).forEach { candidate ->
-            assertTrue(candidate, runCatching { validateExternalLink(candidate, linkPolicy) }.isSuccess)
-        }
-        listOf(
-            "intent://scan/#Intent;scheme=zxing;end",
-            "javascript:alert(1)",
-            "file:///sdcard/a.html",
-            "market://details?id=x",
-        ).forEach { candidate ->
-            assertTrue(candidate, runCatching { validateExternalLink(candidate, linkPolicy) }.isFailure)
-        }
-        assertTrue(
-            runCatching {
-                validateExternalLink("https://news.example/", linkPolicy.copy(namedCapabilities = emptySet()))
-            }.isFailure,
-        )
-    }
-
-    @Test fun `external link opens in webview only on signed external hosts`() {
-        val linkPolicy = SourceNetworkPolicy(
-            exactHosts = setOf("news.example"),
-            operations = emptyMap(),
-            namedCapabilities = setOf(NamedHostCapabilities.EXTERNAL_LINK),
-        )
-        fun allowed(url: String) = isExternalLinkWebViewAllowed(validateExternalLink(url, linkPolicy), linkPolicy)
-        assertTrue(allowed("https://news.example/thread/1"))
-        assertTrue(allowed("http://news.example/thread/1"))
-        listOf(
-            "https://evil.news.example/thread/1",
-            "https://news.example:444/thread/1",
-            "https://user:pass@news.example/thread/1",
-            "https://127.0.0.1/thread/1",
-            "https://[2001:db8::1]/thread/1",
-        ).forEach { candidate -> assertFalse(candidate, allowed(candidate)) }
-    }
-
-    @Test fun `version two host scopes cannot borrow each others authority`() {
-        val scoped = SourceNetworkPolicy(
-            exactHosts = setOf("api.example.test"),
-            operations = emptyMap(),
-            namedCapabilities = setOf(
-                NamedHostCapabilities.RESOURCE_READ,
-                NamedHostCapabilities.EXTERNAL_LINK,
-            ),
-            policyVersion = 2,
-            resourceExactHosts = setOf("images.example.test"),
-            externalExactHosts = setOf("www.example.test"),
-            authExactHosts = setOf("login.example.test"),
-            requestRules = listOf(
-                NetworkRequestRule(
-                    setOf("api.example.test"),
-                    NetworkOperationPolicy(NetworkOperations.SOURCE_READ, setOf("GET"), setOf("/v1/")),
-                ),
-            ),
-        )
-
-        assertEquals("images.example.test", validateResourceUrl("https://images.example.test/a.png", scoped).host)
-        assertEquals("www.example.test", validateExternalLink("https://www.example.test/post/1", scoped).host)
-        assertEquals("login.example.test", validateAuthUrl("https://login.example.test/session", scoped).host)
-        listOf("images.example.test", "www.example.test", "login.example.test").forEach { host ->
-            assertTrue(runCatching {
-                validateSourceNetworkRequest(
-                    SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", "https://$host/v1/items"),
-                    scoped,
-                )
-            }.isFailure)
-        }
-        assertTrue(runCatching { validateResourceUrl("https://www.example.test/a.png", scoped) }.isFailure)
-        assertTrue(runCatching { validateResourceUrl("https://login.example.test/a.png", scoped) }.isFailure)
-        assertFalse(
-            isExternalLinkWebViewAllowed(validateExternalLink("https://images.example.test/post/1", scoped), scoped),
-        )
-        assertTrue(runCatching { validateAuthUrl("https://api.example.test/session", scoped) }.isFailure)
-        assertTrue(runCatching { validateAuthUrl("https://www.example.test/session", scoped) }.isFailure)
-    }
-
-    @Test fun `resource credentials and exact session user agent require signed version three rule`() {
-        val sessionUserAgent = "Mozilla/5.0 NewsHub-Cloudflare/1.0"
-        val v3 = SourceNetworkPolicy(
-            exactHosts = setOf("forum.example.test"),
-            operations = emptyMap(),
-            namedCapabilities = setOf(NamedHostCapabilities.RESOURCE_READ),
-            policyVersion = 3,
-            resourceExactHosts = setOf("forum.example.test", "cdn.example.test"),
-            externalExactHosts = emptySet(),
-            authExactHosts = setOf("forum.example.test"),
-            requestRules = listOf(
-                NetworkRequestRule(
-                    setOf("forum.example.test"),
-                    NetworkOperationPolicy(NetworkOperations.SOURCE_READ, setOf("GET"), setOf("/"), true),
-                ),
-            ),
-            resourceRules = listOf(
-                ResourceNetworkRule(
-                    setOf("forum.example.test"),
-                    true,
-                    sessionUserAgent,
-                    setOf("/attachment/"),
-                    setOf("/forum.php"),
-                ),
-                ResourceNetworkRule(
-                    setOf("cdn.example.test"),
-                    false,
-                    null,
-                    setOf("/public/"),
-                ),
-            ),
-        )
-
-        assertEquals(
-            AuthorizedResourceRequest(
-                "https://forum.example.test/attachment/1.jpg".toHttpUrl(),
-                credentialed = true,
-                userAgent = sessionUserAgent,
-            ),
-            authorizeResourceRequest("https://forum.example.test/attachment/1.jpg", v3),
-        )
-        assertTrue(
-            authorizeResourceRequest(
-                "https://forum.example.test/forum.php?mod=image&aid=1",
-                v3,
-            ).credentialed,
-        )
-        assertTrue(runCatching {
-            authorizeResourceRequest("https://forum.example.test/forum.php-extra", v3)
-        }.isFailure)
-        assertEquals(
-            AuthorizedResourceRequest(
-                "https://cdn.example.test/public/image.jpg".toHttpUrl(),
-                credentialed = false,
-                userAgent = null,
-            ),
-            authorizeResourceRequest("https://cdn.example.test/public/image.jpg", v3),
-        )
-        assertTrue(runCatching {
-            authorizeResourceRequest("https://forum.example.test/member.php?action=logout", v3)
-        }.isFailure)
-        assertTrue(runCatching {
-            authorizeResourceRequest("https://cdn.example.test/private.jpg", v3)
-        }.isFailure)
-
-        val legacy = v3.copy(
-            policyVersion = 2,
-            resourceRules = emptyList(),
-        )
-        assertFalse(authorizeResourceRequest("https://forum.example.test/attachment/1.jpg", legacy).credentialed)
-        assertEquals(null, authorizeResourceRequest("https://forum.example.test/attachment/1.jpg", legacy).userAgent)
-    }
-
-    @Test fun `Gamer board API is public while forum rule is credentialed`() {
-        val gamer = SourceNetworkPolicy(
-            exactHosts = setOf("api.gamer.com.tw", "forum.gamer.com.tw"),
-            operations = emptyMap(),
-            policyVersion = 2,
-            resourceExactHosts = emptySet(),
-            externalExactHosts = emptySet(),
-            authExactHosts = setOf("forum.gamer.com.tw"),
-            requestRules = listOf(
-                NetworkRequestRule(
-                    setOf("api.gamer.com.tw"),
-                    NetworkOperationPolicy(
-                        NetworkOperations.SOURCE_READ,
-                        setOf("GET"),
-                        setOf("/community/v1/", "/mobile_app/forum/v3/"),
-                        credentialed = false,
-                    ),
-                ),
-                NetworkRequestRule(
-                    setOf("forum.gamer.com.tw"),
-                    NetworkOperationPolicy(
-                        NetworkOperations.SOURCE_READ,
-                        setOf("GET"),
-                        setOf("/B.php", "/C.php", "/ajax/"),
-                        credentialed = true,
-                    ),
-                ),
-            ),
-        )
-        val api = authorizeSourceNetworkRequest(
-            SourceNetworkRequest(
-                NetworkOperations.SOURCE_READ,
-                "GET",
-                "https://api.gamer.com.tw/mobile_app/forum/v3/bboards.php",
-            ),
-            gamer,
-        )
-        val forum = authorizeSourceNetworkRequest(
-            SourceNetworkRequest(
-                NetworkOperations.SOURCE_READ,
-                "GET",
-                "https://forum.gamer.com.tw/B.php?bsn=1",
-            ),
-            gamer,
-        )
-        assertFalse(api.rule.operation.credentialed)
-        assertTrue(forum.rule.operation.credentialed)
-    }
-
-    @Test fun `overlapping request rules fail closed instead of choosing credentials`() {
-        val overlapping = policy.copy(
-            requestRules = policy.requestRules + policy.requestRules.single().copy(
-                operation = policy.requestRules.single().operation.copy(credentialed = false),
-            ),
-        )
-        assertTrue(
-            runCatching {
-                authorizeSourceNetworkRequest(
-                    SourceNetworkRequest(
-                        NetworkOperations.SOURCE_READ,
-                        "GET",
-                        "https://news.example/threads/123",
-                    ),
-                    overlapping,
-                )
-            }.isFailure,
-        )
     }
 
     @Test fun `EYNY capability blindly writes only fixed proof cookies`() {
@@ -637,12 +348,6 @@ class SourceNetworkBrokerTest {
                     "tw.kevinzhang.newshub.extension.eyny",
                     "trusted-signer",
                     "tw.kevinzhang.eyny",
-                ),
-                policy = SourceNetworkPolicy(
-                    exactHosts = setOf("eyny.com", "www.eyny.com", "www51.eyny.com", "www52.eyny.com", "www53.eyny.com", "www54.eyny.com"),
-                    operations = emptyMap(),
-                    namedCapabilities = setOf(NamedHostCapabilities.EYNY_CHALLENGE_PROOF),
-                    authExactHosts = setOf("eyny.com", "www.eyny.com", "www51.eyny.com", "www52.eyny.com", "www53.eyny.com", "www54.eyny.com"),
                 ),
                 cookieJar = jar,
                 operation = ExtensionProtocol.COOKIE_OP_EYNY_CHALLENGE_PROOF,
@@ -670,12 +375,6 @@ class SourceNetworkBrokerTest {
                 "trusted-signer",
                 "tw.kevinzhang.eyny",
             ),
-            policy = SourceNetworkPolicy(
-                exactHosts = setOf("eyny.com", "www.eyny.com", "www51.eyny.com", "www52.eyny.com", "www53.eyny.com", "www54.eyny.com"),
-                operations = emptyMap(),
-                namedCapabilities = setOf(NamedHostCapabilities.EYNY_CHALLENGE_PROOF),
-                authExactHosts = setOf("eyny.com", "www.eyny.com", "www51.eyny.com", "www52.eyny.com", "www53.eyny.com", "www54.eyny.com"),
-            ),
             cookieJar = jar,
             operation = ExtensionProtocol.COOKIE_OP_EYNY_CHALLENGE_PROOF,
             payload = ExtensionWireJson.encode(
@@ -692,9 +391,36 @@ class SourceNetworkBrokerTest {
         assertTrue(jar.saved.all { it.domain == "eyny.com" && !it.hostOnly })
     }
 
+    @Test fun `EYNY capability rejects proof hosts outside the EYNY domain`() {
+        assertNamedRejected {
+            executeNamedCookieOperation(
+                identity = SourceIdentity(
+                    "tw.kevinzhang.newshub.extension.eyny",
+                    "trusted-signer",
+                    "tw.kevinzhang.eyny",
+                ),
+                cookieJar = RecordingCookieJar(),
+                operation = ExtensionProtocol.COOKIE_OP_EYNY_CHALLENGE_PROOF,
+                payload = """{"host":"evil.example","cookiePrefix":"9bd3f9c","nonce":4,""" +
+                    """"timestamp":"1784585056","challenge":"0979c1c29ad14faae09cf23af6e79666"}""",
+            )
+        }
+    }
+
+    @Test fun `EYNY capability cannot be used by a different Source`() {
+        assertNamedRejected {
+            executeNamedCookieOperation(
+                identity = SourceIdentity("attacker.package", "trusted-signer", "tw.kevinzhang.eyny"),
+                cookieJar = RecordingCookieJar(),
+                operation = ExtensionProtocol.COOKIE_OP_EYNY_CHALLENGE_PROOF,
+                payload = "{}",
+            )
+        }
+    }
+
     private fun assertRejected(request: SourceNetworkRequest) {
         try {
-            validateSourceNetworkRequest(request, policy)
+            validateSourceNetworkRequest(request)
             fail("Expected request to be rejected")
         } catch (_: SourceFailureException) {
             // expected

@@ -11,7 +11,7 @@ class AccountRepositoryCredentialStore @Inject constructor(
     private val account: GitHubAccountSession,
 ) : RepositoryCredentialStore {
     override suspend fun getCredential(domainId: String) = manual.getCredential(domainId)
-    override suspend fun getCredential(domain: RepositoryTrustDomain): RepositoryAccessCredential? = when (domain.access.credentialBinding) {
+    override suspend fun getCredential(domain: RepositoryDomain): RepositoryAccessCredential? = when (domain.access.credentialBinding) {
         RepositoryCredentialBinding.GITHUB_ACCOUNT -> account.currentCredential()
         RepositoryCredentialBinding.MANUAL_PAT -> manual.getCredential(domain.id)
         RepositoryCredentialBinding.NONE -> null

@@ -18,21 +18,14 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import tw.kevinzhang.extension_api.AuthState
+import tw.kevinzhang.extension_api.model.WebPageRequest
 import tw.kevinzhang.extension_api.AuthSpec
 import tw.kevinzhang.extension_api.HostBrokerProvider
-import tw.kevinzhang.extension_api.HostResourceProvider
 import tw.kevinzhang.extension_api.IHostBroker
 import tw.kevinzhang.extension_api.SourceIdentity
-import tw.kevinzhang.extension_api.SourceNetworkPolicy
-import tw.kevinzhang.extension_api.ResourceHandle
-import tw.kevinzhang.extension_api.ResourcePayload
-import tw.kevinzhang.extension_api.ResourceRange
-import tw.kevinzhang.extension_api.ExternalLinkHandle
-import tw.kevinzhang.extension_api.NamedHostCapabilities
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -46,8 +39,6 @@ import tw.kevinzhang.newshub.auth.oauth.OAuth1CredentialProvider
 private const val COOKIE_PREFS = "source_cookie_sessions"
 private const val KEYSTORE = "AndroidKeyStore"
 private const val KEY_ALIAS = "newshub.source.cookies.v1"
-private const val MAX_RESOURCE_HANDLES_PER_SOURCE = 4_096
-private const val MAX_LINK_HANDLES_PER_SOURCE = 1_024
 
 @Singleton
 class SourceSessionManager @Inject constructor(
@@ -55,7 +46,7 @@ class SourceSessionManager @Inject constructor(
     private val baseClient: OkHttpClient,
     private val oauthCredentialProvider: OAuthCredentialProvider,
     private val oauth1CredentialProvider: OAuth1CredentialProvider,
-) : HostBrokerProvider, HostResourceProvider, ResourceCacheKeyProvider {
+) : HostBrokerProvider {
     private val sessions = mutableMapOf<String, SourceSession>()
     private val boardContexts = tw.kevinzhang.newshub.ui.boards.BoardCatalogContexts()
     val catalogContexts = boardContexts.states
@@ -64,12 +55,7 @@ class SourceSessionManager @Inject constructor(
         context.getSharedPreferences("board_catalog_recent_results", Context.MODE_PRIVATE).edit().clear().apply()
     }
     private val sourceIdentities = mutableMapOf<String, String>()
-    private val resourceGenerations = mutableMapOf<String, Long>()
-    private val resourceBrokers = mutableMapOf<String, SourceNetworkBroker>()
-    private val sourcePolicies = mutableMapOf<String, SourceNetworkPolicy>()
-    private val resources = mutableMapOf<String, ResourceBinding>()
-    private val externalLinks = mutableMapOf<String, ExternalLinkBinding>()
-    private val webPages = mutableMapOf<String, WebPageBinding>()
+    private val brokers = mutableMapOf<String, SourceNetworkBroker>()
     private val mutableStates = MutableStateFlow<Map<String, AuthState>>(emptyMap())
     val states: StateFlow<Map<String, AuthState>> = mutableStates.asStateFlow()
     private val mutableAuthenticationRequiredNotice = MutableStateFlow<String?>(null)
@@ -79,7 +65,7 @@ class SourceSessionManager @Inject constructor(
      */
     val authenticationRequiredNotice: StateFlow<String?> = mutableAuthenticationRequiredNotice.asStateFlow()
 
-    override fun brokerFor(identity: SourceIdentity, policy: SourceNetworkPolicy): IHostBroker {
+    override fun brokerFor(identity: SourceIdentity): IHostBroker {
         val storageKey = identity.storageKey()
         synchronized(sessions) {
             sourceIdentities[identity.sourceId] = storageKey
@@ -95,179 +81,26 @@ class SourceSessionManager @Inject constructor(
             oauthCredentialProvider,
             oauth1CredentialProvider,
             identity,
-            policy,
         )
-        synchronized(resources) {
-            resourceBrokers.remove(storageKey)?.revoke()
-            val generation = (resourceGenerations[storageKey] ?: 0L) + 1L
-            resourceGenerations[storageKey] = generation
-            resourceBrokers[storageKey] = broker
-            sourcePolicies[storageKey] = policy
-            resources.entries.removeAll { it.value.storageKey == storageKey }
-            externalLinks.entries.removeAll { it.value.storageKey == storageKey }
-            webPages.entries.removeAll { it.value.storageKey == storageKey }
+        synchronized(brokers) {
+            brokers.remove(storageKey)?.revoke()
+            brokers[storageKey] = broker
         }
         return broker
     }
 
-    override fun issueResource(
-        identity: SourceIdentity,
-        policy: SourceNetworkPolicy,
-        untrustedUrl: String,
-    ): ResourceHandle {
-        require(NamedHostCapabilities.RESOURCE_READ in policy.namedCapabilities) {
-            "Resource capability is not authorized"
-        }
-        validateResourceUrl(untrustedUrl, policy)
-        val storageKey = identity.storageKey()
-        return synchronized(resources) {
-            val generation = requireNotNull(resourceGenerations[storageKey]) { "Source session is not active" }
-            require(resourceBrokers.containsKey(storageKey)) { "Source broker is not active" }
-            require(resources.values.count { it.storageKey == storageKey } < MAX_RESOURCE_HANDLES_PER_SOURCE) {
-                "Source issued too many resource handles"
-            }
-            val tokenBytes = ByteArray(32).also(SecureRandom()::nextBytes)
-            val token = Base64.encodeToString(tokenBytes, Base64.NO_WRAP or Base64.URL_SAFE).trimEnd('=')
-            val handle = ResourceHandle(storageKey.take(16), generation, token)
-            resources[token] = ResourceBinding(storageKey, generation, untrustedUrl)
-            handle
-        }
-    }
-
-    override suspend fun openResource(handle: ResourceHandle): ResourcePayload {
-        val (binding, broker) = synchronized(resources) {
-            val binding = requireNotNull(resources[handle.token]) { "Unknown resource handle" }
-            require(binding.storageKey.take(16) == handle.sourceSession) { "Resource source mismatch" }
-            require(binding.generation == handle.generation) { "Stale resource handle" }
-            require(resourceGenerations[binding.storageKey] == handle.generation) { "Revoked resource handle" }
-            binding to requireNotNull(resourceBrokers[binding.storageKey]) { "Source broker is unavailable" }
-        }
-        val payload = broker.fetchResource(binding.url)
-        ensureResourceCurrent(handle, binding)
-        return payload
-    }
-
-    override fun resourceCacheKey(handle: ResourceHandle): String? {
-        val binding = runCatching { resolveResource(handle).first }.getOrNull() ?: return null
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("${binding.storageKey}\n${binding.url}".toByteArray(StandardCharsets.UTF_8))
-        return "resource:" + digest.joinToString("") { "%02x".format(it) }
-    }
-
-    override suspend fun openResourceRange(
-        handle: ResourceHandle,
-        offset: Long,
-        length: Int,
-    ): ResourceRange {
-        val (binding, broker) = resolveResource(handle)
-        val range = broker.fetchResourceRange(binding.url, offset, length)
-        ensureResourceCurrent(handle, binding)
-        return range
-    }
-
-    override fun issueExternalLink(
-        identity: SourceIdentity,
-        policy: SourceNetworkPolicy,
-        untrustedUrl: String,
-    ): ExternalLinkHandle {
-        require(NamedHostCapabilities.EXTERNAL_LINK in policy.namedCapabilities) {
-            "External link capability is not authorized"
-        }
-        val url = validateExternalLink(untrustedUrl, policy)
-        val webViewAllowed = isExternalLinkWebViewAllowed(url, policy)
-        val storageKey = identity.storageKey()
-        return synchronized(resources) {
-            val generation = requireNotNull(resourceGenerations[storageKey]) { "Source session is not active" }
-            require(resourceBrokers.containsKey(storageKey)) { "Source broker is not active" }
-            require(externalLinks.values.count { it.storageKey == storageKey } < MAX_LINK_HANDLES_PER_SOURCE) {
-                "Source issued too many external link handles"
-            }
-            val token = secureCapabilityToken()
-            val handle = ExternalLinkHandle(storageKey.take(16), generation, token)
-            externalLinks[token] = ExternalLinkBinding(storageKey, generation, url.toString(), webViewAllowed)
-            handle
-        }
-    }
-
-    override fun consumeExternalLink(handle: ExternalLinkHandle): String = synchronized(resources) {
-        val binding = currentExternalLink(handle)
-        externalLinks.remove(handle.token)
-        binding.url
-    }
-
-    /** Reads a link without consuming it, so the user can see where it leads before choosing. */
-    fun peekExternalLink(handle: ExternalLinkHandle): ExternalLinkPreview = synchronized(resources) {
-        val binding = currentExternalLink(handle)
-        ExternalLinkPreview(binding.url, binding.webViewAllowed)
-    }
-
-    /** Consumes a link for the in-app WebView: only signed external hosts, and never Source cookies. */
-    fun consumeExternalLinkForWebView(handle: ExternalLinkHandle): WebPageGrant = synchronized(resources) {
-        val binding = currentExternalLink(handle)
-        require(binding.webViewAllowed) { "External link host is not authorized for WebView" }
-        externalLinks.remove(handle.token)
-        WebPageGrant(binding.url, referer = null, cookies = emptyList())
-    }
-
-    private fun currentExternalLink(handle: ExternalLinkHandle): ExternalLinkBinding {
-        val binding = requireNotNull(externalLinks[handle.token]) { "Unknown external link handle" }
-        require(binding.storageKey.take(16) == handle.sourceSession) { "External link source mismatch" }
-        require(binding.generation == handle.generation) { "Stale external link handle" }
-        require(resourceGenerations[binding.storageKey] == handle.generation) { "Revoked external link handle" }
-        require(resourceBrokers.containsKey(binding.storageKey)) { "Source broker is unavailable" }
-        return binding
-    }
-
-    override fun issueWebPage(
-        identity: SourceIdentity,
-        policy: SourceNetworkPolicy,
-        untrustedUrl: String,
-        untrustedReferer: String?,
-    ): ExternalLinkHandle {
-        val url = validateWebPageUrl(untrustedUrl, policy)
-        val referer = untrustedReferer?.let(::validateWebPageReferer)
-        val storageKey = identity.storageKey()
-        return synchronized(resources) {
-            val generation = requireNotNull(resourceGenerations[storageKey]) { "Source session is not active" }
-            require(resourceBrokers.containsKey(storageKey)) { "Source broker is not active" }
-            require(webPages.values.count { it.storageKey == storageKey } < MAX_LINK_HANDLES_PER_SOURCE) {
-                "Source issued too many web page handles"
-            }
-            val token = secureCapabilityToken()
-            webPages[token] = WebPageBinding(storageKey, generation, url, referer, policy)
-            ExternalLinkHandle(storageKey.take(16), generation, token)
-        }
-    }
-
     /**
-     * Consumes a single-use web page handle. Cookies come only from the issuing Source's jar and
-     * only when its signed policy marks the page's host and path as credentialed.
+     * Builds the in-app WebView page for [request] issued by [sourceId]. Only HTTP(S) pages open;
+     * this Source's own cookies are installed only for HTTPS pages, never over plain HTTP.
      */
-    fun consumeWebPage(handle: ExternalLinkHandle): WebPageGrant {
-        val binding = synchronized(resources) {
-            val binding = requireNotNull(webPages[handle.token]) { "Unknown web page handle" }
-            require(binding.storageKey.take(16) == handle.sourceSession) { "Web page source mismatch" }
-            require(binding.generation == handle.generation) { "Stale web page handle" }
-            require(resourceGenerations[binding.storageKey] == handle.generation) { "Revoked web page handle" }
-            require(resourceBrokers.containsKey(binding.storageKey)) { "Source broker is unavailable" }
-            webPages.remove(handle.token)
-            binding
-        }
-        val cookies = if (binding.url.isHttps && binding.policy.isCredentialedRequest(binding.url)) {
-            synchronized(sessions) { sessions[binding.storageKey] }?.jar?.cookiesFor(binding.url).orEmpty()
-        } else {
-            emptyList()
-        }
-        return WebPageGrant(binding.url.toString(), binding.referer, cookies)
-    }
+    fun webPageGrant(sourceId: String, request: WebPageRequest): WebPageGrant =
+        buildWebPageGrant(request) { url -> session(sourceId).jar.cookiesFor(url) }
 
     override fun revoke(identity: SourceIdentity) {
         val storageKey = identity.storageKey()
         boardContexts.remove(identity.sourceId)
-        synchronized(resources) {
-            resourceBrokers.remove(storageKey)?.revoke()
-            sourcePolicies.remove(storageKey)
-            rotateHandles(storageKey)
+        synchronized(brokers) {
+            brokers.remove(storageKey)?.revoke()
         }
     }
 
@@ -320,11 +153,10 @@ class SourceSessionManager @Inject constructor(
      */
     fun importWebViewCookies(sourceId: String, spec: AuthSpec.WebCookie) {
         boardContexts.suspendContext(sourceId)
-        val policy = activePolicyForSource(sourceId)
         val jar = session(sourceId).jar
         val cookieManager = CookieManager.getInstance()
         cookieManager.flush()
-        val origins = spec.validCookieOrigins(policy)
+        val origins = spec.validCookieOrigins()
         require(origins.isNotEmpty()) { "Source has no authorized authentication origin" }
         val originHeaders = buildList {
             origins.forEach { url ->
@@ -339,10 +171,9 @@ class SourceSessionManager @Inject constructor(
 
     /** Clears only one source's OkHttp and WebView cookies. */
     fun logout(sourceId: String, spec: AuthSpec.WebCookie) = boardContexts.mutate(sourceId) {
-        val policy = activePolicyForSource(sourceId)
         val jar = session(sourceId).jar
         val cookieManager = CookieManager.getInstance()
-        val origins = spec.validCookieOrigins(policy)
+        val origins = spec.validCookieOrigins()
         require(origins.isNotEmpty()) { "Source has no authorized authentication origin" }
         origins.forEach { url ->
             val cookieNames = buildSet {
@@ -373,15 +204,6 @@ class SourceSessionManager @Inject constructor(
         sessions.getOrPut(storageKey) { SourceSession(sourceId, storageKey) }
     }
 
-    private fun activePolicyForSource(sourceId: String): SourceNetworkPolicy {
-        val storageKey = synchronized(sessions) {
-            requireNotNull(sourceIdentities[sourceId]) { "Source identity is not active" }
-        }
-        return synchronized(resources) {
-            requireNotNull(sourcePolicies[storageKey]) { "Source authentication policy is not active" }
-        }
-    }
-
     private inner class SourceSession(private val sourceId: String, storageKey: String) {
         val jar = SourceCookieJar(context, storageKey)
         private val mutableState = MutableStateFlow(if (jar.isEmpty()) AuthState.SignedOut else AuthState.Unknown)
@@ -396,106 +218,31 @@ class SourceSessionManager @Inject constructor(
         }
     }
 
-    private data class ResourceBinding(
-        val storageKey: String,
-        val generation: Long,
-        val url: String,
-    )
-
-    private data class WebPageBinding(
-        val storageKey: String,
-        val generation: Long,
-        val url: HttpUrl,
-        val referer: String?,
-        val policy: SourceNetworkPolicy,
-    )
-
-    private data class ExternalLinkBinding(
-        val storageKey: String,
-        val generation: Long,
-        val url: String,
-        val webViewAllowed: Boolean,
-    )
-
-    private fun resolveResource(handle: ResourceHandle): Pair<ResourceBinding, SourceNetworkBroker> =
-        synchronized(resources) {
-            val binding = requireNotNull(resources[handle.token]) { "Unknown resource handle" }
-            require(binding.storageKey.take(16) == handle.sourceSession) { "Resource source mismatch" }
-            require(binding.generation == handle.generation) { "Stale resource handle" }
-            require(resourceGenerations[binding.storageKey] == handle.generation) { "Revoked resource handle" }
-            binding to requireNotNull(resourceBrokers[binding.storageKey]) { "Source broker is unavailable" }
-        }
-
-    private fun ensureResourceCurrent(handle: ResourceHandle, binding: ResourceBinding) = synchronized(resources) {
-        require(resourceGenerations[binding.storageKey] == handle.generation) { "Resource was revoked during read" }
-        require(resources[handle.token] == binding) { "Resource was revoked during read" }
-    }
-
-    private fun rotateHandles(storageKey: String) {
-        resourceGenerations[storageKey] = (resourceGenerations[storageKey] ?: 0L) + 1L
-        resources.entries.removeAll { it.value.storageKey == storageKey }
-        externalLinks.entries.removeAll { it.value.storageKey == storageKey }
-        webPages.entries.removeAll { it.value.storageKey == storageKey }
-    }
-
     private fun invalidateSourceCapabilities(sourceId: String) {
         val storageKey = synchronized(sessions) { sourceIdentities[sourceId] } ?: return
-        synchronized(resources) {
-            resourceBrokers[storageKey]?.invalidateInFlight()
-            rotateHandles(storageKey)
+        synchronized(brokers) {
+            brokers[storageKey]?.invalidateInFlight()
         }
     }
-
-    private fun secureCapabilityToken(): String {
-        val tokenBytes = ByteArray(32).also(SecureRandom()::nextBytes)
-        return Base64.encodeToString(tokenBytes, Base64.NO_WRAP or Base64.URL_SAFE).trimEnd('=')
-    }
 }
 
-/**
- * Any http(s) link may go to the user's browser, which is the user's own choice of destination.
- * Other schemes (intent:, javascript:, file:, market: ...) are rejected because they would let an
- * untrusted Source launch apps or run code instead of opening a page.
- */
-internal fun validateExternalLink(url: String, policy: SourceNetworkPolicy): HttpUrl {
-    require(NamedHostCapabilities.EXTERNAL_LINK in policy.namedCapabilities) {
-        "External link capability is not authorized"
-    }
-    return url.toHttpOrHttpsUrlOrNull() ?: throw IllegalArgumentException("External link must be HTTP or HTTPS")
-}
-
-/** The in-app WebView opens only the Source's signed external hosts. */
-internal fun isExternalLinkWebViewAllowed(url: HttpUrl, policy: SourceNetworkPolicy): Boolean =
-    url.port == HttpUrl.defaultPort(url.scheme) &&
-        url.username.isEmpty() && url.password.isEmpty() &&
-        url.host.lowercase(Locale.ROOT) in policy.externalExactHosts &&
-        !url.host.matches(Regex("[0-9.]+")) && ':' !in url.host
-
-/** What the link chooser shows before the user commits to a destination. */
-data class ExternalLinkPreview(
-    val url: String,
-    val webViewAllowed: Boolean,
-)
-
-/** A consumed in-app WebView page: the URL, its Referer, and the Source cookies to install for it. */
+/** An in-app WebView page: the URL, its Referer, and the Source cookies to install for it. */
 data class WebPageGrant(
     val url: String,
     val referer: String?,
     val cookies: List<Cookie>,
 )
 
-/** In-app pages may also use request hosts, because they are opened with the Source's own session. */
-internal fun validateWebPageUrl(url: String, policy: SourceNetworkPolicy): HttpUrl {
-    require(NamedHostCapabilities.EXTERNAL_LINK in policy.namedCapabilities) {
-        "External link capability is not authorized"
-    }
-    val parsed = url.toHttpOrHttpsUrlOrNull() ?: throw IllegalArgumentException("Web page must be HTTP or HTTPS")
-    require(parsed.port == HttpUrl.defaultPort(parsed.scheme)) { "Web page uses a non-default port" }
-    require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "Web page userinfo is forbidden" }
-    val host = parsed.host.lowercase(Locale.ROOT)
-    require(host in policy.externalExactHosts || host in policy.exactHosts) { "Web page host is not authorized" }
-    require(!host.matches(Regex("[0-9.]+")) && ':' !in host) { "Web page IP is forbidden" }
-    return parsed
+/** Rejects non-HTTP(S) schemes; asks for Source cookies only when the page is HTTPS. */
+internal fun buildWebPageGrant(
+    request: WebPageRequest,
+    sourceCookies: (HttpUrl) -> List<Cookie>,
+): WebPageGrant {
+    val url = request.url.toHttpOrHttpsUrlOrNull()
+        ?: throw IllegalArgumentException("Web page must be HTTP or HTTPS")
+    val referer = request.referer?.let(::validateWebPageReferer)
+    val cookies = if (url.isHttps) sourceCookies(url) else emptyList()
+    return WebPageGrant(url.toString(), referer, cookies)
 }
 
 /** A Referer only names where the user came from; it carries no credentials or fragment. */
@@ -504,55 +251,6 @@ internal fun validateWebPageReferer(referer: String): String {
     require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "Referer userinfo is forbidden" }
     require(parsed.fragment == null) { "Referer fragment is forbidden" }
     return parsed.toString()
-}
-
-internal fun SourceNetworkPolicy.isCredentialedRequest(url: HttpUrl): Boolean {
-    val host = url.host.lowercase(Locale.ROOT)
-    return requestRules.any { rule ->
-        rule.operation.credentialed &&
-            host in rule.exactHosts &&
-            rule.operation.pathPrefixes.any(url.encodedPath::startsWith)
-    }
-}
-
-internal fun validateResourceUrl(url: String, policy: SourceNetworkPolicy): HttpUrl {
-    return authorizeResourceRequest(url, policy).url
-}
-
-internal data class AuthorizedResourceRequest(
-    val url: HttpUrl,
-    val credentialed: Boolean,
-    val userAgent: String?,
-)
-
-/** Resolves one signed resource rule; legacy policies deliberately remain cookieless. */
-internal fun authorizeResourceRequest(url: String, policy: SourceNetworkPolicy): AuthorizedResourceRequest {
-    require(NamedHostCapabilities.RESOURCE_READ in policy.namedCapabilities) {
-        "Resource capability is not authorized"
-    }
-    val parsed = url.toHttpsUrlOrNull() ?: throw IllegalArgumentException("Resource URL must be HTTPS")
-    require(parsed.port == 443) { "Resource URL uses a non-default port" }
-    require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "Resource URL userinfo is forbidden" }
-    require(parsed.host.lowercase(Locale.ROOT) in policy.resourceExactHosts) {
-        "Resource host is not authorized"
-    }
-    require(!parsed.host.matches(Regex("[0-9.]+")) && ':' !in parsed.host) { "Resource IP is forbidden" }
-    if (policy.policyVersion < 3) {
-        return AuthorizedResourceRequest(parsed, credentialed = false, userAgent = null)
-    }
-    val rules = policy.resourceRules.filter { rule ->
-        parsed.host.lowercase(Locale.ROOT) in rule.exactHosts &&
-            (parsed.encodedPath in rule.exactPaths || rule.pathPrefixes.any(parsed.encodedPath::startsWith))
-    }
-    require(rules.size == 1) { "Resource host has ambiguous credential authority" }
-    val rule = rules.single()
-    require(!rule.credentialed || rule.userAgent != null) {
-        "Credentialed resource omitted its exact User-Agent"
-    }
-    require(rule.credentialed || rule.userAgent == null) {
-        "Public resource cannot inject a session User-Agent"
-    }
-    return AuthorizedResourceRequest(parsed, rule.credentialed, rule.userAgent)
 }
 
 private fun SourceIdentity.storageKey(): String = sourceStorageKey(this)
@@ -576,7 +274,7 @@ private fun String.toHttpsUrlOrNull(): HttpUrl? = runCatching {
 
 private fun String.toHttpOrHttpsUrlOrNull(): HttpUrl? = runCatching { toHttpUrl() }.getOrNull()
 
-private fun AuthSpec.WebCookie.validCookieOrigins(policy: SourceNetworkPolicy): Set<HttpUrl> {
+private fun AuthSpec.WebCookie.validCookieOrigins(): Set<HttpUrl> {
     val normalizedAllowedHosts = allowedHosts.asSequence()
         .map { it.lowercase(Locale.ROOT) }
         .toHashSet()
@@ -584,17 +282,15 @@ private fun AuthSpec.WebCookie.validCookieOrigins(policy: SourceNetworkPolicy): 
     return cookieOrigins.mapNotNullTo(linkedSetOf()) { origin ->
         val url = origin.toHttpsUrlOrNull() ?: return@mapNotNullTo null
         url.takeIf { it.host.lowercase(Locale.ROOT) in normalizedAllowedHosts }
-            ?.let { runCatching { validateAuthUrl(it.toString(), policy) }.getOrNull() }
+            ?.let { runCatching { validateAuthUrl(it.toString()) }.getOrNull() }
     }
 }
 
-internal fun validateAuthUrl(url: String, policy: SourceNetworkPolicy): HttpUrl {
+/** Auth hosts come from the runtime-validated [AuthSpec.WebCookie]; this rechecks transport safety. */
+internal fun validateAuthUrl(url: String): HttpUrl {
     val parsed = url.toHttpsUrlOrNull() ?: throw IllegalArgumentException("Authentication URL must be HTTPS")
     require(parsed.port == 443) { "Authentication URL uses a non-default port" }
     require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "Authentication URL userinfo is forbidden" }
-    require(parsed.host.lowercase(Locale.ROOT) in policy.authExactHosts) {
-        "Authentication host is not authorized"
-    }
     require(!parsed.host.matches(Regex("[0-9.]+")) && ':' !in parsed.host) { "Authentication IP is forbidden" }
     return parsed
 }
