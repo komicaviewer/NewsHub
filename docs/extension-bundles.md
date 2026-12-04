@@ -65,7 +65,7 @@ The Host checks these fields before any content operation:
 - The complete web-cookie authentication descriptor
 - `webLoginUserAgent`
 
-Implement `AuthenticatedSource` to declare `AuthSpec.WebCookie`. Implement `WebLoginUserAgentProvider` when the website binds cookies to a browser User-Agent value. NewsHub rejects a descriptor that conflicts with the signed policy or manifest identity.
+Implement `AuthenticatedSource` to declare `AuthSpec.WebCookie`. Implement `WebLoginUserAgentProvider` when the website binds cookies to a browser User-Agent value. NewsHub rejects a descriptor that conflicts with the manifest identity or uses a non-canonical HTTPS URL, host, origin, or cookie domain.
 
 Set `needsLogin` to `true` only when ordinary content cannot be used anonymously. An optional-login Source still implements `AuthenticatedSource` but leaves `needsLogin` false. In both cases the Source must validate protected responses and throw `AuthenticationRequiredException`; the flag is not a security boundary.
 
@@ -73,14 +73,11 @@ Set `needsLogin` to `true` only when ordinary content cannot be used anonymously
 
 The isolated process receives `SourceRuntime.network` for source-scoped requests. It does not receive raw sockets, a cookie jar, filesystem paths, or another Source's session.
 
-Every request must use `source_read`. The signed network policy limits exact Hypertext Transfer Protocol Secure (HTTPS) hosts, `GET` or `HEAD`, path prefixes, and credentials. NewsHub separately enforces response-size, concurrency, and deadline bounds. Wildcards, Internet Protocol (IP) literals, and undeclared destinations fail closed; redirects are evaluated hop by hop against the same signed policy.
+Every request must use `source_read`, `GET` or `HEAD`, and no body. NewsHub accepts any public Hypertext Transfer Protocol Secure (HTTPS) host on port 443 without user info. Internet Protocol (IP) literals, non-global DNS answers, and credential headers such as `Cookie`, `Authorization`, and `Host` fail closed. Each request carries only this Source's own cookie jar; OAuth credentials attach only to the provider's own API hosts. NewsHub follows at most five same-origin HTTPS redirects, returns a cross-origin redirect to the Source unfollowed, and enforces response-size, concurrency, and deadline bounds.
 
-The v2 policy separates four scopes:
+Image, video, and link URLs in returned models reach the UI unchanged. NewsHub loads images and video directly over HTTP or HTTPS without Source cookies, and opens links only for `http` or `https`. The in-app WebView installs this Source's cookies only for HTTPS pages.
 
-- `request`: brokered requests made by Source code
-- `resource`: image and media destinations resolved by NewsHub
-- `external`: browser destinations opened by direct user actions
-- `auth`: login page and cookie origins
+Signed metadata still carries the v2 policy scopes (`request`, `resource`, `external`, and `auth`), but NewsHub no longer enforces their hosts at runtime.
 
 The canonical policy hash is SHA-256 over UTF-8 JSON with sorted object keys, no insignificant whitespace, and unchanged array order. Use `newshub-extension-repo publish`; do not calculate `policyHash` by hand.
 

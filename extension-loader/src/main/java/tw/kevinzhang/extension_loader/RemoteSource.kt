@@ -25,7 +25,6 @@ import tw.kevinzhang.extension_api.CommentPageRequest
 import tw.kevinzhang.extension_api.CommentContinuationRequest
 import tw.kevinzhang.extension_api.ExtensionProtocol
 import tw.kevinzhang.extension_api.ExtensionWireJson
-import tw.kevinzhang.extension_api.HostResourceProvider
 import tw.kevinzhang.extension_api.IHostBroker
 import tw.kevinzhang.extension_api.ISourceCallback
 import tw.kevinzhang.extension_api.ISourceService
@@ -36,7 +35,6 @@ import tw.kevinzhang.extension_api.SourceFailureCode
 import tw.kevinzhang.extension_api.SourceFailureException
 import tw.kevinzhang.extension_api.SourceFailureWire
 import tw.kevinzhang.extension_api.SourceIdentity
-import tw.kevinzhang.extension_api.SourceNetworkPolicy
 import tw.kevinzhang.extension_api.SourceRuntimeDescriptor
 import tw.kevinzhang.extension_api.ThreadPageRequest
 import tw.kevinzhang.extension_api.ThreadSummariesRequest
@@ -48,9 +46,7 @@ import tw.kevinzhang.extension_api.model.BoardPage
 import tw.kevinzhang.extension_api.model.BoardPageRequest
 import tw.kevinzhang.extension_api.model.CommentPage
 import tw.kevinzhang.extension_api.model.Post
-import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
-import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Thread
 import tw.kevinzhang.extension_api.model.ThreadPage
 import tw.kevinzhang.extension_api.model.ThreadSummary
@@ -193,18 +189,14 @@ internal open class RemoteSource(
     protected val descriptor: ExtensionDescriptor,
     protected val runtimeDescriptor: ValidatedSourceRuntimeDescriptor,
     final override val sourceIdentity: SourceIdentity,
-    private val policy: SourceNetworkPolicy,
     private val connection: RemoteSourceConnection,
     private val broker: IHostBroker,
-    private val resourceProvider: HostResourceProvider,
 ) : Source {
-    private val networkPolicy = policy
-
     final override val id: String = descriptor.sourceId
     final override val name: String = descriptor.name
     final override val language: String = descriptor.lang
     final override val version: Int = runtimeDescriptor.sourceVersion
-    final override val iconUrl: String? = runtimeDescriptor.iconUrl?.let(::resourceModel)
+    final override val iconUrl: String? = runtimeDescriptor.iconUrl
     final override val supportsCommentPagination: Boolean = runtimeDescriptor.supportsCommentPagination
     final override val alwaysUseRawImage: Boolean = runtimeDescriptor.alwaysUseRawImage
     final override val needsLogin: Boolean = runtimeDescriptor.needsLogin
@@ -220,7 +212,6 @@ internal open class RemoteSource(
             ExtensionProtocol.OP_THREAD_SUMMARIES,
             ThreadSummariesRequest(board, page),
         )
-            .map(::protect)
 
     override suspend fun getThreadFeedFilters(board: Board): List<ThreadFeedFilter> =
         if (runtimeDescriptor.supportsThreadSummaryPages) {
@@ -231,34 +222,30 @@ internal open class RemoteSource(
 
     override suspend fun getThreadSummaryPage(request: ThreadSummaryPageRequest): ThreadSummaryPage =
         if (runtimeDescriptor.supportsThreadSummaryPages) {
-            protect(
-                call<ThreadSummaryPageRequest, ThreadSummaryPage>(
-                    ExtensionProtocol.OP_THREAD_SUMMARY_PAGE,
-                    request,
-                ),
+            call<ThreadSummaryPageRequest, ThreadSummaryPage>(
+                ExtensionProtocol.OP_THREAD_SUMMARY_PAGE,
+                request,
             )
         } else {
-            super<Source>.getThreadSummaryPage(request).let(::protect)
+            super<Source>.getThreadSummaryPage(request)
         }
 
     override suspend fun getThread(summary: ThreadSummary): Thread =
-        protect(call<ThreadSummary, Thread>(ExtensionProtocol.OP_THREAD, summary))
+        call<ThreadSummary, Thread>(ExtensionProtocol.OP_THREAD, summary).let { thread ->
+            thread.copy(posts = thread.posts.map(::withoutRawHtml))
+        }
 
     override suspend fun getThreadPage(summary: ThreadSummary, pageToken: String?): ThreadPage =
-        protect(
-            call<ThreadPageRequest, ThreadPage>(
-                ExtensionProtocol.OP_THREAD_PAGE,
-                ThreadPageRequest(summary, pageToken),
-            ),
-        )
+        call<ThreadPageRequest, ThreadPage>(
+            ExtensionProtocol.OP_THREAD_PAGE,
+            ThreadPageRequest(summary, pageToken),
+        ).let { page -> page.copy(posts = page.posts.map(::withoutRawHtml)) }
 
     override suspend fun getComments(post: Post, page: Int): CommentPage =
         call<CommentPageRequest, CommentPage>(
             ExtensionProtocol.OP_COMMENTS,
             CommentPageRequest(post, page),
-        ).let { pageResult ->
-            pageResult.copy(comments = pageResult.comments.map(::protect))
-        }
+        )
 
     override suspend fun getCommentContinuation(
         post: Post,
@@ -267,101 +254,31 @@ internal open class RemoteSource(
         call<CommentContinuationRequest, CommentPage>(
             ExtensionProtocol.OP_COMMENT_CONTINUATION,
             CommentContinuationRequest(post, continuation),
-        ).let(::protect)
+        )
 
     override suspend fun getWebUrl(summary: ThreadSummary): String? =
         call<WebUrlRequest, String?>(ExtensionProtocol.OP_WEB_URL, WebUrlRequest(summary))
-            ?.let(::linkModel)
 
-    /**
-     * Returns a single-use Host handle model in [WebPageRequest.url]; the validated Referer stays
-     * with the Host binding. Extensions built before this operation fall back to the thread URL.
-     */
-    override suspend fun getWebPageRequest(summary: ThreadSummary): WebPageRequest? {
-        val request = try {
+    /** Extensions built before this operation fall back to the thread URL. */
+    override suspend fun getWebPageRequest(summary: ThreadSummary): WebPageRequest? =
+        try {
             call<WebUrlRequest, WebPageRequest?>(ExtensionProtocol.OP_WEB_PAGE_REQUEST, WebUrlRequest(summary))
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             call<WebUrlRequest, String?>(ExtensionProtocol.OP_WEB_URL, WebUrlRequest(summary))
                 ?.let { WebPageRequest(it) }
-        } ?: return null
-        val model = runCatching {
-            resourceProvider.issueWebPage(sourceIdentity, networkPolicy, request.url, request.referer).asModel()
-        }.getOrNull() ?: return null
-        return WebPageRequest(model)
-    }
+        }
 
     override suspend fun getBoardWebUrl(board: Board): String? =
         call<BoardWebUrlRequest, String?>(ExtensionProtocol.OP_BOARD_WEB_URL, BoardWebUrlRequest(board))
-            ?.let(::linkModel)
 
     protected suspend inline fun <reified Request, reified Response> call(
         operation: Int,
         request: Request,
     ): Response = connection.call(operation, request, broker)
 
-    private fun protect(thread: Thread): Thread = thread.copy(
-        url = thread.url?.let(::linkModel),
-        posts = thread.posts.map(::protect),
-    )
-
-    private fun protect(page: ThreadPage): ThreadPage = page.copy(
-        posts = page.posts.map(::protect),
-        metadata = page.metadata?.let { metadata ->
-            metadata.copy(url = metadata.url?.let(::linkModel))
-        },
-    )
-
-    private fun protect(summary: ThreadSummary): ThreadSummary = summary.copy(
-        rawImage = summary.rawImage?.let(::resourceModel),
-        thumbnail = summary.thumbnail?.let(::resourceModel),
-        previewContent = summary.previewContent.map(::protect),
-        sourceIconUrl = summary.sourceIconUrl?.let(::resourceModel),
-    )
-
-    private fun protect(page: ThreadSummaryPage): ThreadSummaryPage =
-        page.copy(summaries = page.summaries.map(::protect))
-
-    private fun protect(post: Post): Post = post.copy(
-        thumbnail = post.thumbnail?.let(::resourceModel),
-        content = post.content.map(::protect),
-        comments = post.comments.map(::protect),
-        rawHtml = null,
-        sourceIconUrl = post.sourceIconUrl?.let(::resourceModel),
-    )
-
-    private fun protect(page: CommentPage): CommentPage =
-        page.copy(comments = page.comments.map(::protect))
-
-    private fun protect(comment: Comment): Comment = comment.copy(content = comment.content.map(::protect))
-
-    private fun protect(paragraph: Paragraph): Paragraph = when (paragraph) {
-        is Paragraph.ImageInfo -> paragraph.copy(
-            thumb = paragraph.thumb?.let(::resourceModel),
-            raw = resourceModel(paragraph.raw),
-        )
-        is Paragraph.VideoInfo -> paragraph.copy(url = resourceModel(paragraph.url))
-        is Paragraph.RichText -> paragraph.copy(
-            runs = paragraph.runs.map { run ->
-                run.copy(linkUrl = run.linkUrl?.let(::linkModel))
-            },
-        )
-        is Paragraph.Link -> Paragraph.Link(linkModel(paragraph.content))
-        else -> paragraph
-    }
-
-    private fun resourceModel(untrustedUrl: String): String = runCatching {
-        resourceProvider.issueResource(
-            sourceIdentity,
-            networkPolicy,
-            untrustedUrl,
-        ).asModel()
-    }.getOrDefault("newshub-blocked://resource")
-
-    private fun linkModel(untrustedUrl: String): String = runCatching {
-        resourceProvider.issueExternalLink(sourceIdentity, networkPolicy, untrustedUrl).asModel()
-    }.getOrDefault("newshub-blocked://link")
+    private fun withoutRawHtml(post: Post): Post = post.copy(rawHtml = null)
 }
 
 private fun remoteOperationName(operation: Int): String = when (operation) {
@@ -386,18 +303,14 @@ internal open class RemoteAuthenticatedSource(
     descriptor: ExtensionDescriptor,
     runtimeDescriptor: ValidatedSourceRuntimeDescriptor,
     sourceIdentity: SourceIdentity,
-    policy: SourceNetworkPolicy,
     connection: RemoteSourceConnection,
     broker: IHostBroker,
-    resourceProvider: HostResourceProvider,
 ) : RemoteSource(
     descriptor,
     runtimeDescriptor,
     sourceIdentity,
-    policy,
     connection,
     broker,
-    resourceProvider,
 ), AuthenticatedSource {
     final override val authSpec: AuthSpec = requireNotNull(runtimeDescriptor.authSpec)
 
@@ -409,18 +322,14 @@ internal class RemoteAuthenticatedSourceWithUserAgent(
     descriptor: ExtensionDescriptor,
     runtimeDescriptor: ValidatedSourceRuntimeDescriptor,
     sourceIdentity: SourceIdentity,
-    policy: SourceNetworkPolicy,
     connection: RemoteSourceConnection,
     broker: IHostBroker,
-    resourceProvider: HostResourceProvider,
 ) : RemoteAuthenticatedSource(
     descriptor,
     runtimeDescriptor,
     sourceIdentity,
-    policy,
     connection,
     broker,
-    resourceProvider,
 ), WebLoginUserAgentProvider {
     override val webLoginUserAgent: String = requireNotNull(runtimeDescriptor.webLoginUserAgent)
 }

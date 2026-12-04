@@ -24,7 +24,6 @@ import tw.kevinzhang.data.CollectionRepository
 import tw.kevinzhang.data.SourceIdentityRepository
 import tw.kevinzhang.extension_api.AuthState
 import tw.kevinzhang.extension_api.AuthenticatedSource
-import tw.kevinzhang.extension_api.HostResourceProvider
 import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.SourceFailure
 import tw.kevinzhang.extension_api.SourceFailures
@@ -69,7 +68,6 @@ class BoardsViewModel @Inject constructor(
     private val collectionRepo: CollectionRepository,
     private val sourceIdentityRepository: SourceIdentityRepository,
     private val sessionManager: SourceSessionManager,
-    internal val resourceProvider: HostResourceProvider,
     private val catalogCache: BoardCatalogCache,
 ) : ViewModel() {
 

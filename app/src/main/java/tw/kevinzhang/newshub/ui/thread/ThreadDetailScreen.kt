@@ -99,7 +99,7 @@ import tw.kevinzhang.newshub.ui.component.PrefetchPostImages
 import tw.kevinzhang.newshub.ui.component.Small
 import tw.kevinzhang.newshub.ui.component.View
 import tw.kevinzhang.newshub.ui.component.appClickable
-import tw.kevinzhang.newshub.ui.component.resourceModelOrNull
+import tw.kevinzhang.newshub.ui.component.mediaUrlOrNull
 import tw.kevinzhang.newshub.ui.component.ExternalLinkChooserDialog
 import tw.kevinzhang.newshub.ui.component.openExternalLink
 import tw.kevinzhang.newshub.ui.component.gallery.PostGallery
@@ -155,12 +155,8 @@ fun ThreadDetailScreen(
             onOpenInBrowser = {
                 openChooserVisible = false
                 viewModel.requestThreadWebLink(
-                    onReady = { handle ->
-                        val opened = openExternalLink(
-                            handle,
-                            viewModel.resourceProvider::consumeExternalLink,
-                            uriHandler::openUri,
-                        )
+                    onReady = { url ->
+                        val opened = openExternalLink(url, uriHandler::openUri)
                         if (!opened) showRejected()
                     },
                     onRejected = showRejected,
@@ -275,7 +271,6 @@ fun ThreadDetailScreen(
                 alwaysUseRawImage = alwaysUseRawImage,
                 sourceId = viewModel.sourceKey,
                 threadId = viewModel.threadId,
-                resourceProvider = viewModel.resourceProvider,
             )
             viewModel.onScreenshotsCaptured(paths)
         }
@@ -564,7 +559,7 @@ fun ThreadDetailScreen(
                                     ) {
                                         reply.sourceIconUrl?.let {
                                             AsyncImage(
-                                                model = resourceModelOrNull(it),
+                                                model = mediaUrlOrNull(it),
                                                 contentDescription = null,
                                                 modifier = Modifier.size(14.dp),
                                             )
@@ -680,7 +675,7 @@ private fun QuotePreviewContent(post: Post, alwaysUseRawImage: Boolean) {
         )
         mediaModel?.let { model ->
             AsyncImage(
-                model = resourceModelOrNull(model),
+                model = mediaUrlOrNull(model),
                 contentDescription = "引用貼文媒體預覽",
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1028,7 +1023,7 @@ internal fun PostCard(
             ) {
                 post.sourceIconUrl?.let {
                     AsyncImage(
-                        model = resourceModelOrNull(it),
+                        model = mediaUrlOrNull(it),
                         contentDescription = null,
                         modifier = Modifier
                             .size(20.dp)

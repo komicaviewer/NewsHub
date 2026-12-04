@@ -31,15 +31,9 @@ import tw.kevinzhang.extension_api.SourceFailureCode
 import tw.kevinzhang.extension_api.SourceFailureException
 import tw.kevinzhang.extension_api.SourceFailures
 import tw.kevinzhang.extension_api.SourceFailureWire
-import tw.kevinzhang.extension_api.SourceNetworkPolicy
 import tw.kevinzhang.extension_api.SourceNetworkRequest
 import tw.kevinzhang.extension_api.SourceNetworkResponse
-import tw.kevinzhang.extension_api.ResourcePayload
-import tw.kevinzhang.extension_api.ResourceRange
 import tw.kevinzhang.extension_api.EynyChallengeProof
-import tw.kevinzhang.extension_api.NamedHostCapabilities
-import tw.kevinzhang.extension_api.NetworkOperations
-import tw.kevinzhang.extension_api.NetworkRequestRule
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.Inet4Address
@@ -50,7 +44,6 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import tw.kevinzhang.newshub.BuildConfig
 import tw.kevinzhang.newshub.auth.oauth.OAuthCredentialProvider
 import tw.kevinzhang.newshub.auth.oauth.OAuth1CredentialProvider
@@ -75,24 +68,25 @@ private const val PTT_SOURCE = "tw.kevinzhang.newshub.extension.ptt"
 private const val EYNY_PACKAGE = "tw.kevinzhang.newshub.extension.eyny"
 private const val EYNY_SOURCE = "tw.kevinzhang.eyny"
 private const val EYNY_COOKIE_DOMAIN = "eyny.com"
+private const val PTT_CONSENT_HOST = "www.ptt.cc"
 private const val EYNY_PROOF_TTL_MILLIS = 24L * 60L * 60L * 1_000L
-internal const val MAX_RESOURCE_RANGE_BYTES = 512 * 1_024
 private const val MAX_PENDING_BROKER_REQUESTS = 8
 internal const val MAX_SOURCE_REDIRECTS = 5
 
-/** Source-scoped Binder capability. The immutable identity and policy never come from IPC. */
+/**
+ * Source-scoped Binder capability. The immutable identity never comes from IPC. Requests may reach
+ * any public HTTPS host; this Source's own cookie jar and OAuth providers scope credentials.
+ */
 internal class SourceNetworkBroker(
     private val baseClient: OkHttpClient,
     private val cookieJar: CookieJar,
     private val oauthCredentialProvider: OAuthCredentialProvider,
     private val oauth1CredentialProvider: OAuth1CredentialProvider,
     private val identity: SourceIdentity,
-    private val policy: SourceNetworkPolicy,
 ) : IHostBroker.Stub() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<Long, Job>()
     private val calls = ConcurrentHashMap<Long, Call>()
-    private val resourceRequestIds = AtomicLong(Long.MIN_VALUE)
     private val concurrency = Semaphore(2)
     private val active = AtomicBoolean(true)
     private val pendingRequests = AtomicInteger()
@@ -125,17 +119,12 @@ internal class SourceNetworkBroker(
                     withTimeout(ExtensionProtocol.REQUEST_TIMEOUT_MS) {
                         val payload = PipePayload.readUtf8(request, ExtensionProtocol.MAX_NETWORK_REQUEST_BYTES)
                         val networkRequest = ExtensionWireJson.decode<SourceNetworkRequest>(payload)
-                        val authorized = authorizeSourceNetworkRequest(networkRequest, policy)
-                        val response = followAuthorizedSourceRedirects(
-                            request = networkRequest,
-                            initial = authorized,
-                            policy = policy,
-                        ) { redirectUrl, credentialed ->
+                        val url = validateSourceNetworkRequest(networkRequest)
+                        val response = followSourceRedirects(networkRequest, url) { redirectUrl ->
                             perform(
                                 requestId = requestId,
                                 networkRequest = networkRequest.copy(url = redirectUrl.toString()),
                                 url = redirectUrl,
-                                credentialed = credentialed,
                             )
                         }
                         respond(
@@ -196,7 +185,6 @@ internal class SourceNetworkBroker(
                         val payload = PipePayload.readUtf8(request, ExtensionProtocol.MAX_CONTROL_BYTES)
                         val result = executeNamedCookieOperation(
                             identity = identity,
-                            policy = policy,
                             cookieJar = cookieJar,
                             operation = operation,
                             payload = payload,
@@ -232,142 +220,26 @@ internal class SourceNetworkBroker(
         calls.clear()
     }
 
-    suspend fun fetchResource(url: String): ResourcePayload = withTimeout(ExtensionProtocol.REQUEST_TIMEOUT_MS) {
-        check(active.get()) { "Source capability was revoked" }
-        kotlinx.coroutines.withContext(Dispatchers.IO) {
-            concurrency.withPermit {
-                val request = SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", url)
-                val authorized = authorizeResourceRequest(url, policy)
-                val response = followBoundedSameOriginRedirects(
-                    initialUrl = authorized.url,
-                    operation = request.operation,
-                    validateRedirect = { redirectUrl ->
-                        require(authorizeResourceRequest(redirectUrl.toString(), policy) ==
-                            authorized.copy(url = redirectUrl)
-                        ) { "Resource redirect changed credential authority" }
-                    },
-                    execute = { redirectUrl ->
-                        perform(
-                            requestId = resourceRequestIds.incrementAndGet(),
-                            networkRequest = request.copy(url = redirectUrl.toString()),
-                            url = redirectUrl,
-                            credentialed = authorized.credentialed,
-                            exactUserAgent = authorized.userAgent,
-                            allowAuthorization = false,
-                        )
-                    },
-                )
-                require(response.code in 200..299) { "Resource fetch failed: HTTP ${response.code}" }
-                ResourcePayload(response.body, response.headers.entries
-                    .firstOrNull { it.key.equals("content-type", ignoreCase = true) }
-                    ?.value)
-            }
-        }
-    }
-
-    suspend fun fetchResourceRange(url: String, offset: Long, length: Int): ResourceRange =
-        withTimeout(ExtensionProtocol.REQUEST_TIMEOUT_MS) {
-            check(active.get()) { "Source capability was revoked" }
-            require(offset >= 0L) { "Invalid range offset" }
-            require(length in 1..MAX_RESOURCE_RANGE_BYTES) { "Invalid range length" }
-            require(offset <= Long.MAX_VALUE - length.toLong()) { "Range offset overflow" }
-            kotlinx.coroutines.withContext(Dispatchers.IO) {
-                concurrency.withPermit {
-                val request = SourceNetworkRequest(NetworkOperations.SOURCE_READ, "GET", url)
-                val authorized = authorizeResourceRequest(url, policy)
-                val response = followBoundedSameOriginRedirects(
-                    initialUrl = authorized.url,
-                    operation = request.operation,
-                    validateRedirect = { redirectUrl ->
-                        require(authorizeResourceRequest(redirectUrl.toString(), policy) ==
-                            authorized.copy(url = redirectUrl)
-                        ) { "Resource redirect changed credential authority" }
-                    },
-                    execute = { redirectUrl ->
-                        perform(
-                            requestId = resourceRequestIds.incrementAndGet(),
-                            networkRequest = request.copy(url = redirectUrl.toString()),
-                            url = redirectUrl,
-                            credentialed = authorized.credentialed,
-                            exactUserAgent = authorized.userAgent,
-                            allowAuthorization = false,
-                            hostHeaders = mapOf("Range" to "bytes=$offset-${offset + length - 1L}"),
-                            responseLimit = length,
-                        )
-                    },
-                )
-                require(response.code == 200 || response.code == 206) {
-                    "Resource range failed: HTTP ${response.code}"
-                }
-                val contentRange = response.headers.entries
-                    .firstOrNull { it.key.equals("content-range", ignoreCase = true) }
-                    ?.value
-                val parsedRange = parseContentRange(contentRange)
-                if (response.code == 206) {
-                    val range = requireNotNull(parsedRange) { "Resource omitted Content-Range" }
-                    require(range.start == offset) { "Resource returned an unexpected range" }
-                    require(range.endInclusive >= range.start) { "Resource returned an invalid range" }
-                    require(range.endInclusive - range.start + 1L == response.body.size.toLong()) {
-                        "Resource range length mismatch"
-                    }
-                    require(range.endInclusive < offset + length.toLong()) { "Resource exceeded requested range" }
-                    require(range.totalLength == null || range.totalLength > range.endInclusive) {
-                        "Resource returned an invalid total length"
-                    }
-                } else {
-                    require(offset == 0L) { "Resource ignored a non-zero range" }
-                }
-                ResourceRange(
-                    bytes = response.body,
-                    contentType = response.headers.entries
-                        .firstOrNull { it.key.equals("content-type", ignoreCase = true) }
-                        ?.value,
-                    offset = if (response.code == 206) requireNotNull(parsedRange).start else 0L,
-                    totalLength = parsedRange?.totalLength
-                        ?: response.headers.entries
-                            .firstOrNull { it.key.equals("content-length", ignoreCase = true) }
-                            ?.value
-                            ?.toLongOrNull(),
-                )
-                }
-            }
-        }
-
     private fun perform(
         requestId: Long,
         networkRequest: SourceNetworkRequest,
         url: HttpUrl,
-        credentialed: Boolean,
-        exactUserAgent: String? = null,
-        allowAuthorization: Boolean = credentialed,
-        hostHeaders: Map<String, String> = emptyMap(),
-        responseLimit: Int = ExtensionProtocol.MAX_NETWORK_RESPONSE_BYTES,
     ): SourceNetworkResponse {
-        val client = baseClient.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .proxy(Proxy.NO_PROXY)
-            .dns(GlobalOnlyDns)
-            .cookieJar(if (credentialed) cookieJar else CookieJar.NO_COOKIES)
-            .cache(null)
-            .build()
+        val client = sourceRequestClient(baseClient, cookieJar)
         fun buildRequest(forceRefresh: Boolean): Request =
             Request.Builder().url(url).method(networkRequest.method, null).apply {
                 networkRequest.headers.forEach { (name, value) -> addHeader(name, value) }
-                hostHeaders.forEach { (name, value) -> header(name, value) }
-                exactUserAgent?.let { userAgent -> header("User-Agent", userAgent) }
-                if (allowAuthorization) {
-                    val bearer = oauthCredentialProvider.authorizationHeader(
-                        identity,
-                        url,
-                        forceRefresh = forceRefresh,
-                    )
-                    if (bearer != null) {
-                        header("Authorization", bearer)
-                    } else {
-                        oauth1CredentialProvider.authorizationHeader(identity, networkRequest.method, url)
-                            ?.let { oauth1 -> header("Authorization", oauth1) }
-                    }
+                // OAuth providers attach credentials only to their own API hosts.
+                val bearer = oauthCredentialProvider.authorizationHeader(
+                    identity,
+                    url,
+                    forceRefresh = forceRefresh,
+                )
+                if (bearer != null) {
+                    header("Authorization", bearer)
+                } else {
+                    oauth1CredentialProvider.authorizationHeader(identity, networkRequest.method, url)
+                        ?.let { oauth1 -> header("Authorization", oauth1) }
                 }
             }.build()
 
@@ -385,7 +257,7 @@ internal class SourceNetworkBroker(
                     body = if (response.code in REDIRECT_STATUS_CODES) {
                         ByteArray(0)
                     } else {
-                        response.body.readBounded(responseLimit)
+                        response.body.readBounded(ExtensionProtocol.MAX_NETWORK_RESPONSE_BYTES)
                     },
                 )
             }
@@ -410,13 +282,23 @@ internal class SourceNetworkBroker(
     }
 }
 
+/** Every broker request uses this Source's own cookie jar; redirects are followed by the Host. */
+internal fun sourceRequestClient(baseClient: OkHttpClient, cookieJar: CookieJar): OkHttpClient =
+    baseClient.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .proxy(Proxy.NO_PROXY)
+        .dns(GlobalOnlyDns)
+        .cookieJar(cookieJar)
+        .cache(null)
+        .build()
+
 internal fun shouldRetryBearer401(request: Request, response: SourceNetworkResponse): Boolean =
     response.code == 401 &&
         request.header("Authorization")?.startsWith("Bearer ", ignoreCase = true) == true
 
 internal fun executeNamedCookieOperation(
     identity: SourceIdentity,
-    policy: SourceNetworkPolicy,
     cookieJar: CookieJar,
     operation: Int,
     payload: String,
@@ -424,36 +306,28 @@ internal fun executeNamedCookieOperation(
     packageSuffix: String = BuildConfig.EXTENSION_PACKAGE_SUFFIX,
 ): String = when (operation) {
     ExtensionProtocol.COOKIE_OP_PTT_ADULT_CONSENT_STATUS -> {
-        require(NamedHostCapabilities.PTT_ADULT_CONSENT_STATUS in policy.namedCapabilities) {
-            "PTT consent capability is not authorized"
-        }
         require(identity.packageName == PTT_PACKAGE + packageSuffix && identity.sourceId == PTT_SOURCE) {
             "PTT consent capability belongs to a different Source"
         }
-        require("www.ptt.cc" in policy.authExactHosts) {
-            "PTT consent host is not authorized for authentication"
-        }
-        val consentUrl = requireNotNull("https://www.ptt.cc/".toHttpUrlOrNull())
+        val consentUrl = requireNotNull("https://$PTT_CONSENT_HOST/".toHttpUrlOrNull())
         ExtensionWireJson.encode(
             cookieJar.loadForRequest(consentUrl).any { cookie ->
                 cookie.name == "over18" &&
                     cookie.value == "1" &&
-                    cookie.domain == "www.ptt.cc" &&
+                    cookie.domain == PTT_CONSENT_HOST &&
                     cookie.hostOnly &&
                     cookie.path == "/"
             },
         )
     }
     ExtensionProtocol.COOKIE_OP_EYNY_CHALLENGE_PROOF -> {
-        require(NamedHostCapabilities.EYNY_CHALLENGE_PROOF in policy.namedCapabilities) {
-            "EYNY challenge capability is not authorized"
-        }
         require(identity.packageName == EYNY_PACKAGE + packageSuffix && identity.sourceId == EYNY_SOURCE) {
             "EYNY challenge capability belongs to a different Source"
         }
         val proof = ExtensionWireJson.decode<EynyChallengeProof>(payload)
-        require(proof.host.lowercase(Locale.ROOT) in policy.authExactHosts) {
-            "EYNY proof host is not authorized for authentication"
+        val proofHost = proof.host.lowercase(Locale.ROOT)
+        require(proofHost == EYNY_COOKIE_DOMAIN || proofHost.endsWith(".$EYNY_COOKIE_DOMAIN")) {
+            "EYNY proof host is outside the EYNY cookie domain"
         }
         val origin = requireNotNull("https://${proof.host}/".toHttpUrlOrNull())
         val expiresAt = now + EYNY_PROOF_TTL_MILLIS
@@ -497,49 +371,21 @@ internal fun executeNamedCookieOperation(
     else -> throw IllegalArgumentException("Unknown named cookie operation")
 }
 
-private data class ParsedContentRange(
-    val start: Long,
-    val endInclusive: Long,
-    val totalLength: Long?,
-)
-
-private fun parseContentRange(value: String?): ParsedContentRange? {
-    val match = value?.let { Regex("^bytes ([0-9]+)-([0-9]+)/([0-9]+|\\*)$").matchEntire(it) }
-        ?: return null
-    val start = match.groupValues[1].toLongOrNull() ?: return null
-    val endInclusive = match.groupValues[2].toLongOrNull() ?: return null
-    val total = match.groupValues[3].takeUnless { it == "*" }?.toLongOrNull()
-    return ParsedContentRange(start, endInclusive, total)
-}
-
-internal fun validateSourceNetworkRequest(
-    request: SourceNetworkRequest,
-    policy: SourceNetworkPolicy,
-): HttpUrl = authorizeSourceNetworkRequest(request, policy).url
-
-internal data class AuthorizedNetworkRequest(
-    val url: HttpUrl,
-    val rule: NetworkRequestRule,
-)
-
-internal fun authorizeSourceNetworkRequest(
-    request: SourceNetworkRequest,
-    policy: SourceNetworkPolicy,
-): AuthorizedNetworkRequest {
+/** Transport-safety checks only: any public HTTPS host is allowed. */
+internal fun validateSourceNetworkRequest(request: SourceNetworkRequest): HttpUrl {
     fun reject(code: SourceFailureCode, observedHost: String? = null): Nothing =
         throw SourceFailureException(
             SourceFailure(
                 code = code,
                 operation = request.operation,
                 observedHost = observedHost,
-                allowedHosts = if (code == SourceFailureCode.HOST_POLICY) policy.exactHosts.toList() else emptyList(),
             ).sanitized(),
         )
 
     if (request.operation.length !in 1..64) reject(SourceFailureCode.INVALID_REQUEST)
     val method = request.method.uppercase(Locale.ROOT)
     if (method != request.method || method !in setOf("GET", "HEAD")) reject(SourceFailureCode.HOST_POLICY)
-    if (request.body != null && method in setOf("GET", "HEAD")) reject(SourceFailureCode.INVALID_REQUEST)
+    if (request.body != null) reject(SourceFailureCode.INVALID_REQUEST)
     if (request.headers.size > 24) reject(SourceFailureCode.INVALID_REQUEST)
     request.headers.forEach { (name, value) ->
         if (name.length !in 1..64 || value.length > 4_096) reject(SourceFailureCode.INVALID_REQUEST)
@@ -549,56 +395,28 @@ internal fun authorizeSourceNetworkRequest(
 
     val url = request.url.toHttpUrlOrNull() ?: reject(SourceFailureCode.INVALID_REQUEST)
     val observedHost = url.host.lowercase(Locale.ROOT)
-    if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) {
+    if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty() ||
+        url.host.isIpLiteral()
+    ) {
         reject(SourceFailureCode.HOST_POLICY, observedHost)
     }
-    if (observedHost !in policy.exactHosts || url.host.isIpLiteral()) {
-        reject(SourceFailureCode.HOST_POLICY, observedHost)
-    }
-    val matchingRules = policy.requestRules.filter { rule ->
-        request.operation == rule.operation.name &&
-            observedHost in rule.exactHosts &&
-            method in rule.operation.methods &&
-            rule.operation.pathPrefixes.any { prefix ->
-                prefix.startsWith('/') && url.encodedPath.startsWith(prefix)
-            }
-    }
-    if (matchingRules.size != 1) reject(SourceFailureCode.HOST_POLICY, observedHost)
-    return AuthorizedNetworkRequest(url, matchingRules.single())
+    return url
 }
 
 /**
  * Follows only bounded, same-origin redirects in the Host process. The extension receives the
  * terminal response but never gains ambient OkHttp redirect authority.
  */
-internal fun followAuthorizedSourceRedirects(
+internal fun followSourceRedirects(
     request: SourceNetworkRequest,
-    initial: AuthorizedNetworkRequest,
-    policy: SourceNetworkPolicy,
-    execute: (url: HttpUrl, credentialed: Boolean) -> SourceNetworkResponse,
-): SourceNetworkResponse {
-    val credentialed = initial.rule.operation.credentialed
-    return followBoundedSameOriginRedirects(
-        initialUrl = initial.url,
-        operation = request.operation,
-        validateRedirect = { redirectUrl ->
-            val redirected = authorizeSourceNetworkRequest(
-                request.copy(url = redirectUrl.toString()),
-                policy,
-            )
-            // Never let a server redirect move a request across a cookie-authority boundary.
-            if (redirected.rule.operation.credentialed != credentialed) {
-                throwRedirectFailure(
-                    code = SourceFailureCode.HOST_POLICY,
-                    operation = request.operation,
-                    observedHost = redirectUrl.host,
-                    allowedHosts = listOf(initial.url.host),
-                )
-            }
-        },
-        execute = { redirectUrl -> execute(redirectUrl, credentialed) },
-    )
-}
+    initialUrl: HttpUrl,
+    execute: (url: HttpUrl) -> SourceNetworkResponse,
+): SourceNetworkResponse = followBoundedSameOriginRedirects(
+    initialUrl = initialUrl,
+    operation = request.operation,
+    validateRedirect = { redirectUrl -> validateSourceNetworkRequest(request.copy(url = redirectUrl.toString())) },
+    execute = execute,
+)
 
 internal fun followBoundedSameOriginRedirects(
     initialUrl: HttpUrl,
@@ -634,8 +452,8 @@ internal fun followBoundedSameOriginRedirects(
         }
 
         // A cross-origin redirect is never followed with the initial request's authority. Return
-        // the empty redirect response to the isolated Source instead. A Source with an explicit,
-        // reviewed redirect policy may issue a new request, which the broker authorizes afresh.
+        // the empty redirect response to the isolated Source instead; it may issue a new request,
+        // which the broker validates afresh.
         if (!redirectUrl.hasSameOrigin(initialUrl)) return response
 
         validateRedirect(redirectUrl)
