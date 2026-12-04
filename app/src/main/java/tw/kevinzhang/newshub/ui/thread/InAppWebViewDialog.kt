@@ -1,6 +1,7 @@
 package tw.kevinzhang.newshub.ui.thread
 
 import android.annotation.SuppressLint
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -75,6 +76,8 @@ fun InAppWebViewDialog(grant: WebPageGrant, onDismiss: () -> Unit) {
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
                         WebView(context).apply {
+                            // WRAP_CONTENT (AndroidView's default) gives the page a zero-height viewport: 100vh = 0.
+                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             webViewClient = object : WebViewClient() {

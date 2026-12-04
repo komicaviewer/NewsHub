@@ -3,6 +3,7 @@ package tw.kevinzhang.newshub.ui.auth
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -202,6 +203,8 @@ private fun RestrictedLoginWebView(
     }
     val webView = remember(request.sourceId, request.userAgent) {
         WebView(context).apply {
+            // WRAP_CONTENT (AndroidView's default) gives the page a zero-height viewport: 100vh = 0.
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             request.userAgent?.let { settings.userAgentString = it }
             settings.javaScriptEnabled = request.spec.javaScriptEnabled
             settings.allowFileAccess = false
