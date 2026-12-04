@@ -631,34 +631,12 @@ private fun ReplyReference(
 
 @Composable
 fun Paragraph.Link.View() {
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    val resourceProvider = remember(context) { context.hostResourceProvider() }
-    val handle = remember(content) { ExternalLinkHandle.parse(content) }
-    TextButton(
-        onClick = {
-            handle?.let { openExternalLink(it.asModel(), resourceProvider::consumeExternalLink, uriHandler::openUri) }
-        },
-        enabled = handle != null,
-        contentPadding = PaddingValues(0.dp),
-        shape = RectangleShape,
-    ) { Text(if (handle == null) "連結已封鎖" else "在瀏覽器開啟連結") }
+    ExternalLinkButton(content) { Text(it) }
 }
 
 @Composable
 fun Paragraph.Link.Small() {
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    val resourceProvider = remember(context) { context.hostResourceProvider() }
-    val handle = remember(content) { ExternalLinkHandle.parse(content) }
-    TextButton(
-        onClick = {
-            handle?.let { openExternalLink(it.asModel(), resourceProvider::consumeExternalLink, uriHandler::openUri) }
-        },
-        enabled = handle != null,
-        contentPadding = PaddingValues(0.dp),
-        shape = RectangleShape,
-    ) { BodySmallText(if (handle == null) "連結已封鎖" else "在瀏覽器開啟連結") }
+    ExternalLinkButton(content) { BodySmallText(it) }
 }
 
 @Composable

@@ -76,6 +76,19 @@ class ThreadSummaryCardTest {
     }
 
     @Test
+    fun `compact preview hides opaque host link handles`() {
+        val content = summary(
+            previewContent = listOf(
+                Paragraph.Text("散りやがれ"),
+                Paragraph.Link("newshub-link://e6652aea3f957af5/3/Dhs7QvjjOH5PPabcdefghijklmnopqrstuvwx"),
+                Paragraph.Link("newshub-blocked://link"),
+            ),
+        ).cardContent(alwaysUseRawImage = false)
+
+        assertEquals("散りやがれ", content.compactPreviewText())
+    }
+
+    @Test
     fun `source board label uses human readable source and board names`() {
         assertEquals(
             "Komica · 綜合",

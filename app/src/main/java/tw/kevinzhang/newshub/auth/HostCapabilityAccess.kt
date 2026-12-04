@@ -18,3 +18,15 @@ fun Context.hostResourceProvider(): HostResourceProvider =
         applicationContext,
         HostResourceProviderEntryPoint::class.java,
     ).hostResourceProvider()
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface SourceSessionManagerEntryPoint {
+    fun sourceSessionManager(): SourceSessionManager
+}
+
+fun Context.sourceSessionManager(): SourceSessionManager =
+    EntryPointAccessors.fromApplication(
+        applicationContext,
+        SourceSessionManagerEntryPoint::class.java,
+    ).sourceSessionManager()

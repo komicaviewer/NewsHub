@@ -319,7 +319,8 @@ internal fun ThreadSummaryCardContent.compactPreviewText(): String? =
             is Paragraph.Text -> paragraph.content
             is Paragraph.RichText -> paragraph.plainText()
             is Paragraph.Quote -> "> ${paragraph.content}"
-            is Paragraph.Link -> paragraph.content
+            // Host link handles are opaque capabilities, not readable text.
+            is Paragraph.Link -> paragraph.content.takeUnless { it.startsWith("newshub-link://") || it.startsWith("newshub-blocked://") }
             is Paragraph.ReplyTo -> ">> ${paragraph.targetId}${paragraph.preview?.let { " ($it)" } ?: ""}"
             else -> null
         }

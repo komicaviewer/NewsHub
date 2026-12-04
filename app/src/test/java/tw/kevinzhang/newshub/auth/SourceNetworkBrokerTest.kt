@@ -392,23 +392,51 @@ class SourceNetworkBrokerTest {
         }
     }
 
-    @Test fun `external link validation is exact-host HTTPS only`() {
+    @Test fun `external link accepts any http or https url for the browser`() {
         val linkPolicy = SourceNetworkPolicy(
             exactHosts = setOf("news.example"),
             operations = emptyMap(),
             namedCapabilities = setOf(NamedHostCapabilities.EXTERNAL_LINK),
         )
-        assertEquals("news.example", validateExternalLink("https://news.example/thread/1", linkPolicy).host)
         listOf(
+            "https://news.example/thread/1",
             "http://news.example/thread/1",
+            "https://gnn.gamer.com.tw/detail.php?sn=1",
+            "http://other.example:8080/a",
+        ).forEach { candidate ->
+            assertTrue(candidate, runCatching { validateExternalLink(candidate, linkPolicy) }.isSuccess)
+        }
+        listOf(
+            "intent://scan/#Intent;scheme=zxing;end",
+            "javascript:alert(1)",
+            "file:///sdcard/a.html",
+            "market://details?id=x",
+        ).forEach { candidate ->
+            assertTrue(candidate, runCatching { validateExternalLink(candidate, linkPolicy) }.isFailure)
+        }
+        assertTrue(
+            runCatching {
+                validateExternalLink("https://news.example/", linkPolicy.copy(namedCapabilities = emptySet()))
+            }.isFailure,
+        )
+    }
+
+    @Test fun `external link opens in webview only on signed external hosts`() {
+        val linkPolicy = SourceNetworkPolicy(
+            exactHosts = setOf("news.example"),
+            operations = emptyMap(),
+            namedCapabilities = setOf(NamedHostCapabilities.EXTERNAL_LINK),
+        )
+        fun allowed(url: String) = isExternalLinkWebViewAllowed(validateExternalLink(url, linkPolicy), linkPolicy)
+        assertTrue(allowed("https://news.example/thread/1"))
+        assertTrue(allowed("http://news.example/thread/1"))
+        listOf(
             "https://evil.news.example/thread/1",
             "https://news.example:444/thread/1",
             "https://user:pass@news.example/thread/1",
             "https://127.0.0.1/thread/1",
             "https://[2001:db8::1]/thread/1",
-        ).forEach { candidate ->
-            assertTrue(runCatching { validateExternalLink(candidate, linkPolicy) }.isFailure)
-        }
+        ).forEach { candidate -> assertFalse(candidate, allowed(candidate)) }
     }
 
     @Test fun `version two host scopes cannot borrow each others authority`() {
@@ -444,7 +472,9 @@ class SourceNetworkBrokerTest {
         }
         assertTrue(runCatching { validateResourceUrl("https://www.example.test/a.png", scoped) }.isFailure)
         assertTrue(runCatching { validateResourceUrl("https://login.example.test/a.png", scoped) }.isFailure)
-        assertTrue(runCatching { validateExternalLink("https://images.example.test/post/1", scoped) }.isFailure)
+        assertFalse(
+            isExternalLinkWebViewAllowed(validateExternalLink("https://images.example.test/post/1", scoped), scoped),
+        )
         assertTrue(runCatching { validateAuthUrl("https://api.example.test/session", scoped) }.isFailure)
         assertTrue(runCatching { validateAuthUrl("https://www.example.test/session", scoped) }.isFailure)
     }
