@@ -3,11 +3,6 @@ package tw.kevinzhang.newshub.ui.collection
 import android.app.Activity
 import android.util.Log
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,12 +42,16 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,7 +66,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -156,14 +154,6 @@ fun CollectionTimelineScreen(
     val pullToRefreshState = rememberPullToRefreshState()
 
     val coroutineScope = rememberCoroutineScope()
-    var topOverlayHeightPx by remember { mutableIntStateOf(0) }
-    val topOverlayHeight = with(LocalDensity.current) { topOverlayHeightPx.toDp() }
-    val timelineContentPadding = PaddingValues(
-        start = 16.dp,
-        top = topOverlayHeight + 8.dp,
-        end = 16.dp,
-        bottom = bottomOverlayHeight + 8.dp,
-    )
     val activity = LocalContext.current as Activity
     val barsScrollConnection = rememberBarsVisibilityScrollConnection(
         onBarsVisibilityChange = timelineState::updateBarsVisibility,
@@ -208,247 +198,312 @@ fun CollectionTimelineScreen(
 
     BackHandler { activity.moveTaskToBack(true) }
 
-    Box(
+    TimelineOverlayLayout(
+        barsVisible = timelineState.barsVisible,
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(barsScrollConnection),
-    ) {
-        PullToRefreshBox(
-            isRefreshing = items.loadState.refresh is LoadState.Loading,
-            onRefresh = {
-                viewModel.clearSourceLoadFailures()
-                viewModel.invalidateShownBoards()
-                items.refresh()
-            },
-            modifier = Modifier.fillMaxSize(),
-            state = pullToRefreshState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = pullToRefreshState,
-                    isRefreshing = items.loadState.refresh is LoadState.Loading,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = topOverlayHeight),
-                )
-            },
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                LazyColumn(
-                    state = timelineState.listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 720.dp)
-                        .align(Alignment.TopCenter),
-                    contentPadding = timelineContentPadding,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (sourceLoadFailures.isNotEmpty()) {
-                        item(key = "source-load-failures") {
-                            SourceFailureNotice(
-                                failures = sourceLoadFailures,
-                                onRetry = {
-                                    viewModel.clearSourceLoadFailures()
-                                    items.refresh()
-                                },
-                            )
-                        }
-                    }
-                    items(
-                        count = items.itemCount,
-                    ) { index ->
-                        val summary = items[index] ?: return@items
-                        val subscriptionRecord = subscriptions?.firstOrNull {
-                            it.sourceIdentity.sourceId == summary.sourceId &&
-                                it.subscription.boardUrl == summary.boardUrl
-                        }
-                        val subscription = subscriptionRecord?.subscription
-                        ThreadSummaryCard(
-                            summary = summary,
-                            alwaysUseRawImage = summary.sourceId in rawImageSourceIds,
-                            sourceIconUrl = sourceIconUrls[summary.sourceId],
-                            sourceName = sourceNames[summary.sourceId],
-                            boardName = subscription?.boardName,
-                            displayMode = timelineDisplayMode,
-                            isRead = subscription?.let { (it.sourceKey to summary.id) in readThreadKeys } == true,
-                            onClick = {
-                                subscription?.let {
-                                    onThreadClick(it.sourceKey, summary, it.boardName)
-                                }
-                            },
-                        )
-                    }
-                    when (val appendState = items.loadState.append) {
-                        is LoadState.Error -> {
-                            item(key = "append-error") {
-                                LaunchedEffect(appendState.error) {
-                                    Log.e("CollectionTimeline", "Append load failed", appendState.error)
-                                }
-                                AppendLoadFooter(onRetry = items::retry)
-                            }
-                        }
-
-                        is LoadState.Loading -> {
-                            item(key = "append-loading") {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    shape = MaterialTheme.shapes.large,
-                                ) {
-                                    Box(
-                                        modifier = Modifier.padding(16.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        CircularProgressIndicator()
-                                    }
-                                }
-                            }
-                        }
-
-                        else -> Unit
-                    }
-                }
-            }
-
-            when (val refreshState = items.loadState.refresh) {
-                is LoadState.Error -> {
-                    LaunchedEffect(refreshState.error) {
-                        Log.e("CollectionTimeline", "Refresh failed", refreshState.error)
-                    }
-                    if (items.itemCount == 0) {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text("無法載入時間軸")
-                            Button(onClick = {
-                                viewModel.clearSourceLoadFailures()
-                                items.refresh()
-                            }) {
-                                Text("重新整理")
-                            }
-                        }
-                    }
-                }
-
-                else -> {}
-            }
-
-            val refreshSettledSuccessfully = items.loadState.refresh.let {
-                it !is LoadState.Loading && it !is LoadState.Error
-            }
-            if (subscriptions?.isEmpty() == true && refreshSettledSuccessfully) {
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    BodyLargeText(
-                        text = "尚未加入任何 Board",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = onNavigateToBoardPicker) {
-                        Text("新增 Board")
-                    }
-                }
-            } else if (
-                selectedSourceId != null &&
-                subscriptions?.isNotEmpty() == true &&
-                items.itemCount == 0 &&
-                refreshSettledSuccessfully
-            ) {
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    BodyLargeText(
-                        text = "${sourceNames[selectedSourceId] ?: selectedSourceId} 目前沒有貼文",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = { onSourceSelect(null) }) {
-                        Text("顯示全部")
-                    }
-                }
-            }
-
-        }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = bottomOverlayHeight + 8.dp),
-        )
-
-        AnimatedVisibility(
-            visible = timelineState.barsVisible,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .onSizeChanged { size ->
-                    // Keep the last complete overlay size while it is hidden, so toggling the
-                    // bars only changes drawing and never repositions the list viewport.
-                    if (size.height > 0) {
-                        topOverlayHeightPx = size.height
-                    }
+        topBars = {
+            TimelineTopBars(
+                collectionName = collectionName,
+                timelineDisplayMode = timelineDisplayMode,
+                availableSourceIds = availableSourceIds,
+                selectedSourceId = selectedSourceId,
+                sourceNames = sourceNames,
+                sourceIconUrls = sourceIconUrls,
+                activeFeedFilters = activeFeedFilters,
+                onOpenDrawer = onOpenDrawer,
+                onToggleDisplayMode = viewModel::toggleTimelineDisplayMode,
+                onSourceSelect = onSourceSelect,
+                onFeedFilterSelect = viewModel::selectFeedFilter,
+            )
+        },
+    ) { topOverlayHeight ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            val timelineContentPadding = PaddingValues(
+                start = 16.dp,
+                top = topOverlayHeight + 8.dp,
+                end = 16.dp,
+                bottom = bottomOverlayHeight + 8.dp,
+            )
+            PullToRefreshBox(
+                isRefreshing = items.loadState.refresh is LoadState.Loading,
+                onRefresh = {
+                    viewModel.clearSourceLoadFailures()
+                    viewModel.invalidateShownBoards()
+                    items.refresh()
                 },
-            enter = slideInVertically(
-                animationSpec = tween(BAR_VISIBILITY_ANIMATION_MILLIS),
-                initialOffsetY = { -it },
-            ) + fadeIn(animationSpec = tween(BAR_VISIBILITY_ANIMATION_MILLIS)),
-            exit = slideOutVertically(
-                animationSpec = tween(BAR_VISIBILITY_ANIMATION_MILLIS),
-                targetOffsetY = { -it },
-            ) + fadeOut(animationSpec = tween(BAR_VISIBILITY_ANIMATION_MILLIS)),
-        ) {
-            Surface(color = MaterialTheme.colorScheme.surface) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    TopAppBar(
-                        title = { Text(collectionName) },
-                        navigationIcon = {
-                            IconButton(onClick = onOpenDrawer) {
-                                Icon(Icons.Default.Menu, contentDescription = "Open drawer")
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = viewModel::toggleTimelineDisplayMode) {
-                                val compact = timelineDisplayMode == TimelineDisplayMode.COMPACT
-                                Icon(
-                                    imageVector = if (compact) {
-                                        Icons.Outlined.PhotoLibrary
-                                    } else {
-                                        Icons.Outlined.ViewAgenda
-                                    },
-                                    contentDescription = if (compact) {
-                                        "切換為媒體優先瀏覽"
-                                    } else {
-                                        "切換為高密度掃讀"
+                modifier = Modifier.fillMaxSize(),
+                state = pullToRefreshState,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullToRefreshState,
+                        isRefreshing = items.loadState.refresh is LoadState.Loading,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = topOverlayHeight),
+                    )
+                },
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = timelineState.listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 720.dp)
+                            .align(Alignment.TopCenter),
+                        contentPadding = timelineContentPadding,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (sourceLoadFailures.isNotEmpty()) {
+                            item(key = "source-load-failures") {
+                                SourceFailureNotice(
+                                    failures = sourceLoadFailures,
+                                    onRetry = {
+                                        viewModel.clearSourceLoadFailures()
+                                        items.refresh()
                                     },
                                 )
                             }
-                        },
-                    )
-                    if (availableSourceIds.size > 1) {
-                        SourceFilterRow(
-                            sourceIds = availableSourceIds,
-                            selectedSourceId = selectedSourceId,
-                            sourceNames = sourceNames,
-                            sourceIconUrls = sourceIconUrls,
-                            onSourceSelect = onSourceSelect,
-                        )
-                    }
-                    activeFeedFilters?.let { state ->
-                        FeedFilterRows(
-                            state = state,
-                            onSelect = viewModel::selectFeedFilter,
-                        )
+                        }
+                        items(
+                            count = items.itemCount,
+                        ) { index ->
+                            val summary = items[index] ?: return@items
+                            val subscriptionRecord = subscriptions?.firstOrNull {
+                                it.sourceIdentity.sourceId == summary.sourceId &&
+                                    it.subscription.boardUrl == summary.boardUrl
+                            }
+                            val subscription = subscriptionRecord?.subscription
+                            ThreadSummaryCard(
+                                summary = summary,
+                                alwaysUseRawImage = summary.sourceId in rawImageSourceIds,
+                                sourceIconUrl = sourceIconUrls[summary.sourceId],
+                                sourceName = sourceNames[summary.sourceId],
+                                boardName = subscription?.boardName,
+                                displayMode = timelineDisplayMode,
+                                isRead = subscription?.let { (it.sourceKey to summary.id) in readThreadKeys } == true,
+                                onClick = {
+                                    subscription?.let {
+                                        onThreadClick(it.sourceKey, summary, it.boardName)
+                                    }
+                                },
+                            )
+                        }
+                        when (val appendState = items.loadState.append) {
+                            is LoadState.Error -> {
+                                item(key = "append-error") {
+                                    LaunchedEffect(appendState.error) {
+                                        Log.e("CollectionTimeline", "Append load failed", appendState.error)
+                                    }
+                                    AppendLoadFooter(onRetry = items::retry)
+                                }
+                            }
+
+                            is LoadState.Loading -> {
+                                item(key = "append-loading") {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = MaterialTheme.shapes.large,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(16.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            CircularProgressIndicator()
+                                        }
+                                    }
+                                }
+                            }
+
+                            else -> Unit
+                        }
                     }
                 }
+
+                when (val refreshState = items.loadState.refresh) {
+                    is LoadState.Error -> {
+                        LaunchedEffect(refreshState.error) {
+                            Log.e("CollectionTimeline", "Refresh failed", refreshState.error)
+                        }
+                        if (items.itemCount == 0) {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("無法載入時間軸")
+                                Button(onClick = {
+                                    viewModel.clearSourceLoadFailures()
+                                    items.refresh()
+                                }) {
+                                    Text("重新整理")
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {}
+                }
+
+                val refreshSettledSuccessfully = items.loadState.refresh.let {
+                    it !is LoadState.Loading && it !is LoadState.Error
+                }
+                if (subscriptions?.isEmpty() == true && refreshSettledSuccessfully) {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BodyLargeText(
+                            text = "尚未加入任何 Board",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(onClick = onNavigateToBoardPicker) {
+                            Text("新增 Board")
+                        }
+                    }
+                } else if (
+                    selectedSourceId != null &&
+                    subscriptions?.isNotEmpty() == true &&
+                    items.itemCount == 0 &&
+                    refreshSettledSuccessfully
+                ) {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BodyLargeText(
+                            text = "${sourceNames[selectedSourceId] ?: selectedSourceId} 目前沒有貼文",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(onClick = { onSourceSelect(null) }) {
+                            Text("顯示全部")
+                        }
+                    }
+                }
+
+            }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = bottomOverlayHeight + 8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Measures the top bars and lays out the timeline in the same pass, so the list's top padding
+ * never depends on a size remembered from an earlier frame or an earlier visit. The bars stay
+ * composed while hidden and only move out of view, which keeps their height measurable.
+ */
+@Composable
+private fun TimelineOverlayLayout(
+    barsVisible: Boolean,
+    topBars: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (topOverlayHeight: Dp) -> Unit,
+) {
+    val visibility by animateFloatAsState(
+        targetValue = if (barsVisible) 1f else 0f,
+        animationSpec = tween(BAR_VISIBILITY_ANIMATION_MILLIS),
+        label = "timelineBarsVisibility",
+    )
+    val fullyHidden by remember { derivedStateOf { visibility == 0f } }
+
+    SubcomposeLayout(modifier = modifier) { constraints ->
+        val barsConstraints = constraints.copy(minHeight = 0)
+        val barsPlaceables = subcompose(TimelineOverlaySlot.TopBars) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        translationY = -size.height * (1f - visibility)
+                        alpha = visibility
+                    }
+                    .then(if (fullyHidden) Modifier.clearAndSetSemantics {} else Modifier),
+            ) {
+                topBars()
+            }
+        }.map { it.measure(barsConstraints) }
+        val barsHeight = barsPlaceables.maxOfOrNull { it.height } ?: 0
+
+        val contentPlaceables = subcompose(TimelineOverlaySlot.Content) {
+            content(barsHeight.toDp())
+        }.map { it.measure(constraints) }
+
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            contentPlaceables.forEach { it.place(0, 0) }
+            barsPlaceables.forEach { it.place(0, 0) }
+        }
+    }
+}
+
+private enum class TimelineOverlaySlot { TopBars, Content }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimelineTopBars(
+    collectionName: String,
+    timelineDisplayMode: TimelineDisplayMode,
+    availableSourceIds: List<String>,
+    selectedSourceId: String?,
+    sourceNames: Map<String, String>,
+    sourceIconUrls: Map<String, String?>,
+    activeFeedFilters: ActiveFeedFilters?,
+    onOpenDrawer: () -> Unit,
+    onToggleDisplayMode: () -> Unit,
+    onSourceSelect: (String?) -> Unit,
+    onFeedFilterSelect: (filterId: String, optionId: String) -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            TopAppBar(
+                title = { Text(collectionName) },
+                navigationIcon = {
+                    IconButton(onClick = onOpenDrawer) {
+                        Icon(Icons.Default.Menu, contentDescription = "Open drawer")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onToggleDisplayMode) {
+                        val compact = timelineDisplayMode == TimelineDisplayMode.COMPACT
+                        Icon(
+                            imageVector = if (compact) {
+                                Icons.Outlined.PhotoLibrary
+                            } else {
+                                Icons.Outlined.ViewAgenda
+                            },
+                            contentDescription = if (compact) {
+                                "切換為媒體優先瀏覽"
+                            } else {
+                                "切換為高密度掃讀"
+                            },
+                        )
+                    }
+                },
+            )
+            if (availableSourceIds.size > 1) {
+                SourceFilterRow(
+                    sourceIds = availableSourceIds,
+                    selectedSourceId = selectedSourceId,
+                    sourceNames = sourceNames,
+                    sourceIconUrls = sourceIconUrls,
+                    onSourceSelect = onSourceSelect,
+                )
+            }
+            activeFeedFilters?.let { state ->
+                FeedFilterRows(
+                    state = state,
+                    onSelect = onFeedFilterSelect,
+                )
             }
         }
     }
-
 }
 
 @Composable
