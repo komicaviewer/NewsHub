@@ -69,11 +69,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import tw.kevinzhang.newshub.ui.theme.Futaba
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
@@ -104,6 +106,7 @@ import tw.kevinzhang.newshub.ui.component.View
 import tw.kevinzhang.newshub.ui.component.appClickable
 import tw.kevinzhang.newshub.ui.component.mediaUrlOrNull
 import tw.kevinzhang.newshub.ui.component.ExternalLinkChooserDialog
+import tw.kevinzhang.newshub.ui.component.LINK_COPIED_MESSAGE
 import tw.kevinzhang.newshub.ui.component.openExternalLink
 import tw.kevinzhang.newshub.ui.component.gallery.PostGallery
 import tw.kevinzhang.newshub.ui.component.swipeToGoBack
@@ -140,6 +143,7 @@ fun ThreadDetailScreen(
 
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val clipboard = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var repliesDialogForPostId by remember { mutableStateOf<String?>(null) }
@@ -168,6 +172,16 @@ fun ThreadDetailScreen(
             onOpenInWebView = {
                 openChooserVisible = false
                 viewModel.requestThreadWebPage(onReady = { webPage = it }, onRejected = showRejected)
+            },
+            onCopyLink = {
+                openChooserVisible = false
+                viewModel.requestThreadWebLink(
+                    onReady = { url ->
+                        clipboard.setText(AnnotatedString(url))
+                        coroutineScope.launch { snackbarHostState.showSnackbar(LINK_COPIED_MESSAGE) }
+                    },
+                    onRejected = showRejected,
+                )
             },
         )
     }

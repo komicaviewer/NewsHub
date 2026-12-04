@@ -17,19 +17,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tw.kevinzhang.newshub.auth.WebPageGrant
 import tw.kevinzhang.newshub.ui.thread.InAppWebViewDialog
 
+internal const val LINK_COPIED_MESSAGE = "已複製連結"
+
 /** A post-body link: the user picks the external browser or the in-app WebView for it. */
 @Composable
 internal fun ExternalLinkButton(url: String, label: @Composable (String) -> Unit) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val clipboard = LocalClipboardManager.current
     val httpUrl = remember(url) { url.toHttpUrlOrNull()?.toString() }
     var choosing by remember { mutableStateOf(false) }
     var webPage by remember { mutableStateOf<WebPageGrant?>(null) }
@@ -54,6 +59,11 @@ internal fun ExternalLinkButton(url: String, label: @Composable (String) -> Unit
                 choosing = false
                 webPage = WebPageGrant(httpUrl, referer = null, cookies = emptyList())
             },
+            onCopyLink = {
+                choosing = false
+                clipboard.setText(AnnotatedString(httpUrl))
+                Toast.makeText(context, LINK_COPIED_MESSAGE, Toast.LENGTH_SHORT).show()
+            },
         )
     }
     webPage?.let { grant -> InAppWebViewDialog(grant = grant, onDismiss = { webPage = null }) }
@@ -65,6 +75,7 @@ internal fun ExternalLinkChooserDialog(
     onDismiss: () -> Unit,
     onOpenInBrowser: () -> Unit,
     onOpenInWebView: () -> Unit,
+    onCopyLink: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -93,6 +104,9 @@ internal fun ExternalLinkChooserDialog(
                 }
                 TextButton(onClick = onOpenInWebView, modifier = Modifier.fillMaxWidth()) {
                     Text("使用 WebView 開啟")
+                }
+                TextButton(onClick = onCopyLink, modifier = Modifier.fillMaxWidth()) {
+                    Text("複製連結")
                 }
             }
         },
