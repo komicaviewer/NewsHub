@@ -7,7 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import coil.ImageLoader
 import coil.decode.VideoFrameDecoder
-import coil.request.CachePolicy
+import coil.disk.DiskCache
 import coil.util.DebugLogger
 import dagger.Module
 import dagger.Provides
@@ -19,7 +19,9 @@ import kotlinx.coroutines.SupervisorJob
 import javax.inject.Named
 import tw.kevinzhang.newshub.di.ApplicationScope
 import tw.kevinzhang.extension_api.HostResourceProvider
+import tw.kevinzhang.newshub.auth.ResourceCacheKeyProvider
 import tw.kevinzhang.newshub.auth.ResourceHandleFetcher
+import tw.kevinzhang.newshub.auth.ResourceModelKeyer
 
 private val Context.repoDataStore: DataStore<Preferences> by preferencesDataStore(name = "repo_settings")
 
@@ -46,15 +48,20 @@ object AppModule {
     fun provideImageLoader(
         @ApplicationContext context: Context,
         resourceProvider: HostResourceProvider,
+        cacheKeyProvider: ResourceCacheKeyProvider,
     ) =
         ImageLoader.Builder(context)
             .logger(DebugLogger())
             .crossfade(true)
-            // Resource handles are revocable capabilities; cached bytes must not outlive them.
-            .memoryCachePolicy(CachePolicy.DISABLED)
-            .diskCachePolicy(CachePolicy.DISABLED)
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(context.cacheDir.resolve("image_cache"))
+                    .maxSizePercent(0.02)
+                    .build()
+            }
             .components {
-                add(ResourceHandleFetcher.Factory(resourceProvider))
+                add(ResourceModelKeyer(cacheKeyProvider))
+                add(ResourceHandleFetcher.Factory(resourceProvider, cacheKeyProvider))
                 add(VideoFrameDecoder.Factory())
             }
             .build()
