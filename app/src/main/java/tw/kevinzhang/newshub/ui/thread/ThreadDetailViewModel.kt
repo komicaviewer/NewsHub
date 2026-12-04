@@ -27,9 +27,7 @@ import tw.kevinzhang.data.domain.CanonicalSourceIdentities
 import tw.kevinzhang.data.domain.SourceResolution
 import tw.kevinzhang.data.domain.ParagraphListConverter
 import tw.kevinzhang.data.domain.SavedPostEntity
-import tw.kevinzhang.extension_api.ExternalLinkHandle
 import tw.kevinzhang.extension_api.Source
-import tw.kevinzhang.extension_api.HostResourceProvider
 import tw.kevinzhang.extension_api.AuthenticationRequiredException
 import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
@@ -66,7 +64,6 @@ class ThreadDetailViewModel @Inject constructor(
     private val savedPostRepository: SavedPostRepository,
     private val savedPostAssetStore: SavedPostAssetStore,
     private val sourceIdentityRepository: SourceIdentityRepository,
-    internal val resourceProvider: HostResourceProvider,
     private val sessionManager: SourceSessionManager,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -233,13 +230,12 @@ class ThreadDetailViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val source = cachedSource ?: resolveTrustedSource()
-                val handle = source?.getWebPageRequest(historySummary ?: threadSummary())
-                    ?.let { ExternalLinkHandle.parse(it.url) }
-                if (handle == null) {
+                val request = source?.getWebPageRequest(historySummary ?: threadSummary())
+                if (source == null || request == null) {
                     onRejected()
                     return@launch
                 }
-                onReady(sessionManager.consumeWebPage(handle))
+                onReady(sessionManager.webPageGrant(source.id, request))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -654,8 +650,7 @@ class ThreadDetailViewModel @Inject constructor(
             rawImage = firstImage?.raw,
             previewContent = converter.toJson(firstPost?.content?.take(3) ?: emptyList()),
             sourceIconUrl = cachedSource?.iconUrl,
-            // External-link handles are deliberately single-use and generation-bound. Persisting
-            // one would create a guaranteed stale capability in Saved Posts.
+            // The thread URL is fetched from the Source on demand, so Saved Posts does not keep it.
             threadUrl = null,
             savedAt = System.currentTimeMillis(),
             screenshotAssetRefs = savedPostAssetStore.encodeReferences(screenshotAssetRefs),

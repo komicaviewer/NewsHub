@@ -18,10 +18,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import javax.inject.Named
 import tw.kevinzhang.newshub.di.ApplicationScope
-import tw.kevinzhang.extension_api.HostResourceProvider
-import tw.kevinzhang.newshub.auth.ResourceCacheKeyProvider
-import tw.kevinzhang.newshub.auth.ResourceHandleFetcher
-import tw.kevinzhang.newshub.auth.ResourceModelKeyer
 
 private val Context.repoDataStore: DataStore<Preferences> by preferencesDataStore(name = "repo_settings")
 
@@ -47,8 +43,6 @@ object AppModule {
     @Provides
     fun provideImageLoader(
         @ApplicationContext context: Context,
-        resourceProvider: HostResourceProvider,
-        cacheKeyProvider: ResourceCacheKeyProvider,
     ) =
         ImageLoader.Builder(context)
             .logger(DebugLogger())
@@ -60,8 +54,6 @@ object AppModule {
                     .build()
             }
             .components {
-                add(ResourceModelKeyer(cacheKeyProvider))
-                add(ResourceHandleFetcher.Factory(resourceProvider, cacheKeyProvider))
                 add(VideoFrameDecoder.Factory())
             }
             .build()

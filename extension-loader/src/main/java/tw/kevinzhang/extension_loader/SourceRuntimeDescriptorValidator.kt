@@ -6,7 +6,6 @@ import tw.kevinzhang.extension_api.AuthSpec
 import tw.kevinzhang.extension_api.ExtensionProtocol
 import tw.kevinzhang.extension_api.OAuthAuthDescriptor
 import tw.kevinzhang.extension_api.OAuth1AuthDescriptor
-import tw.kevinzhang.extension_api.SourceNetworkPolicy
 import tw.kevinzhang.extension_api.SourceRuntimeDescriptor
 import tw.kevinzhang.extension_api.WebCookieAuthDescriptor
 
@@ -25,7 +24,6 @@ internal data class ValidatedSourceRuntimeDescriptor(
 internal fun validateSourceRuntimeDescriptor(
     runtime: SourceRuntimeDescriptor,
     manifest: ExtensionDescriptor,
-    policy: SourceNetworkPolicy,
 ): ValidatedSourceRuntimeDescriptor {
     require(runtime.protocolVersion == ExtensionProtocol.VERSION) { "Runtime protocol mismatch" }
     require(runtime.sourceId == manifest.sourceId) { "Runtime Source id mismatch" }
@@ -39,10 +37,7 @@ internal fun validateSourceRuntimeDescriptor(
 
     val iconUrl = runtime.iconUrl?.also { url ->
         require(url.length <= MAX_RUNTIME_URL_BYTES) { "Runtime icon URL is too long" }
-        val parsed = canonicalHttpsUrl(url, allowQuery = true)
-        require(parsed.host.lowercase(Locale.ROOT) in policy.resourceExactHosts) {
-            "Runtime icon host is outside the signed resource policy"
-        }
+        canonicalHttpsUrl(url, allowQuery = true)
     }
 
     val authMechanismCount = listOf(runtime.webCookieAuth, runtime.oauthAuth, runtime.oauth1Auth)
@@ -50,9 +45,9 @@ internal fun validateSourceRuntimeDescriptor(
     require(authMechanismCount <= 1) {
         "Runtime Source must declare exactly one authentication mechanism"
     }
-    val authSpec: AuthSpec? = runtime.webCookieAuth?.validated(policy)
-        ?: runtime.oauthAuth?.validated(policy)
-        ?: runtime.oauth1Auth?.validated(policy)
+    val authSpec: AuthSpec? = runtime.webCookieAuth?.validated()
+        ?: runtime.oauthAuth?.validated()
+        ?: runtime.oauth1Auth?.validated()
     require(!runtime.needsLogin || authSpec != null) {
         "Runtime Source requiring login must declare authentication"
     }
@@ -67,19 +62,6 @@ internal fun validateSourceRuntimeDescriptor(
             "Runtime Web login User-Agent contains control characters"
         }
     }
-    val signedResourceUserAgents = policy.resourceRules.asSequence()
-        .filter { it.credentialed }
-        .map { requireNotNull(it.userAgent) }
-        .toSet()
-    if (signedResourceUserAgents.isNotEmpty()) {
-        require(authSpec is AuthSpec.WebCookie) {
-            "Credentialed resources require WebCookie authentication"
-        }
-        require(userAgent != null && signedResourceUserAgents == setOf(userAgent)) {
-            "Runtime Web login User-Agent differs from signed resource policy"
-        }
-    }
-
     return ValidatedSourceRuntimeDescriptor(
         sourceVersion = runtime.sourceVersion,
         iconUrl = iconUrl,
@@ -92,20 +74,17 @@ internal fun validateSourceRuntimeDescriptor(
     )
 }
 
-private fun OAuth1AuthDescriptor.validated(policy: SourceNetworkPolicy): AuthSpec.OAuth1 {
+private fun OAuth1AuthDescriptor.validated(): AuthSpec.OAuth1 {
     require(providerId.matches(Regex("[a-z][a-z0-9._-]{0,63}"))) {
         "Runtime OAuth 1 provider id is invalid"
     }
     require(clientRegistrationId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))) {
         "Runtime OAuth 1 client registration id is invalid"
     }
-    require(policy.authExactHosts.isNotEmpty()) {
-        "Runtime OAuth 1 authentication requires a signed authentication host scope"
-    }
     return AuthSpec.OAuth1(providerId, clientRegistrationId)
 }
 
-private fun OAuthAuthDescriptor.validated(policy: SourceNetworkPolicy): AuthSpec.OAuth {
+private fun OAuthAuthDescriptor.validated(): AuthSpec.OAuth {
     require(providerId.matches(Regex("[a-z][a-z0-9._-]{0,63}"))) {
         "Runtime OAuth provider id is invalid"
     }
@@ -123,13 +102,10 @@ private fun OAuthAuthDescriptor.validated(policy: SourceNetworkPolicy): AuthSpec
     require(scopes.sumOf(String::length) <= MAX_OAUTH_SCOPE_TOTAL_BYTES) {
         "Runtime OAuth scope set is too large"
     }
-    require(policy.authExactHosts.isNotEmpty()) {
-        "Runtime OAuth authentication requires a signed authentication host scope"
-    }
     return AuthSpec.OAuth(providerId, clientRegistrationId, scopes.toSet())
 }
 
-private fun WebCookieAuthDescriptor.validated(policy: SourceNetworkPolicy): AuthSpec.WebCookie {
+private fun WebCookieAuthDescriptor.validated(): AuthSpec.WebCookie {
     require(allowedHosts.isNotEmpty() && allowedHosts.size <= MAX_AUTH_ITEMS) {
         "Runtime authentication hosts must be non-empty and bounded"
     }
@@ -140,7 +116,6 @@ private fun WebCookieAuthDescriptor.validated(policy: SourceNetworkPolicy): Auth
 
     val hosts = allowedHosts.onEach { host ->
         require(host.isCanonicalExactDnsHost()) { "Runtime authentication host is not canonical" }
-        require(host in policy.authExactHosts) { "Runtime authentication host is outside signed auth policy" }
     }
     val parsedLoginUrl = canonicalHttpsUrl(loginUrl, allowQuery = true)
     require(loginUrl.length <= MAX_RUNTIME_URL_BYTES) { "Runtime login URL is too long" }

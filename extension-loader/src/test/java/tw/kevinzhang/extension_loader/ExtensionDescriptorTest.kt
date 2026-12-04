@@ -8,11 +8,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import tw.kevinzhang.extension_api.ExtensionProtocol
-import tw.kevinzhang.extension_api.NamedHostCapabilities
-import tw.kevinzhang.extension_api.NetworkOperationPolicy
-import tw.kevinzhang.extension_api.NetworkOperations
-import tw.kevinzhang.extension_api.SourceNetworkPolicy
-import tw.kevinzhang.extension_api.sha256
 
 @RunWith(RobolectricTestRunner::class)
 class ExtensionDescriptorTest {
@@ -62,56 +57,6 @@ class ExtensionDescriptorTest {
     }
 
     @Test
-    fun `signed service metadata must match every runtime descriptor field`() {
-        val descriptor = ExtensionDescriptorValidator.fromServiceInfo(validService(), PROD_HOST)
-        val expected = ExpectedSourceService(
-            serviceClassName = descriptor.serviceClassName,
-            name = descriptor.name,
-            lang = descriptor.lang,
-            baseUrl = descriptor.baseUrl,
-            protocol = descriptor.protocol,
-            policyHash = "a".repeat(64),
-        )
-        verifyServiceDescriptor(descriptor, expected)
-        listOf(
-            expected.copy(serviceClassName = "attacker.OtherService"),
-            expected.copy(name = "Lookalike"),
-            expected.copy(lang = "zh-TW"),
-            expected.copy(baseUrl = "https://attacker.example"),
-            expected.copy(protocol = expected.protocol + 1),
-        ).forEach { mismatch ->
-            assertInvalidDescriptor { verifyServiceDescriptor(descriptor, mismatch) }
-        }
-    }
-
-    @Test
-    fun `signed policy hash mismatch fails closed`() {
-        val policy = SourceNetworkPolicy(
-            exactHosts = setOf("news.ycombinator.com"),
-            operations = mapOf(
-                NetworkOperations.SOURCE_READ to NetworkOperationPolicy(
-                    name = NetworkOperations.SOURCE_READ,
-                    methods = setOf("GET", "HEAD"),
-                    pathPrefixes = setOf("/"),
-                    credentialed = true,
-                ),
-            ),
-            namedCapabilities = setOf(
-                NamedHostCapabilities.RESOURCE_READ,
-                NamedHostCapabilities.EXTERNAL_LINK,
-            ),
-        )
-
-        verifyExpectedNetworkPolicyHash(
-            policy.sha256(),
-            policy,
-        )
-        assertInvalidDescriptor {
-            verifyExpectedNetworkPolicyHash("0".repeat(64), policy)
-        }
-    }
-
-    @Test
     fun `service with dev permission is accepted by dev host`() {
         val descriptor = ExtensionDescriptorValidator.fromServiceInfo(
             validService(ExtensionProtocol.bindPermission(DEV_HOST)),
@@ -150,15 +95,6 @@ class ExtensionDescriptorTest {
         try {
             ExtensionDescriptorValidator.fromServiceInfo(service, hostPackage)
             fail("Expected invalid Source service")
-        } catch (_: IllegalArgumentException) {
-            // expected
-        }
-    }
-
-    private fun assertInvalidDescriptor(block: () -> Unit) {
-        try {
-            block()
-            fail("Expected signed descriptor mismatch")
         } catch (_: IllegalArgumentException) {
             // expected
         }

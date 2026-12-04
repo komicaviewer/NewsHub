@@ -120,15 +120,15 @@ interface Source {
     suspend fun getCommentContinuation(post: Post, continuation: CommentContinuation): CommentPage =
         throw UnsupportedOperationException("This source does not support comment continuations")
 
-    /** Returns the public website URL for [board]. The Host turns it into a scoped opaque handle. */
+    /** Returns the public website URL for [board]. */
     suspend fun getBoardWebUrl(board: Board): String? = board.url
 
     /** Returns the publicly accessible web URL for this thread, or null if login is required. */
     suspend fun getWebUrl(summary: ThreadSummary): String? = null
 
     /**
-     * Returns the page an in-app WebView opens for this thread. The Host validates the URL and
-     * Referer against this Source's signed policy and adds only this Source's credentialed cookies.
+     * Returns the page an in-app WebView opens for this thread. The Host accepts only HTTP(S) URLs,
+     * validates the Referer, and adds this Source's own cookies only to HTTPS pages.
      */
     suspend fun getWebPageRequest(summary: ThreadSummary): WebPageRequest? =
         getWebUrl(summary)?.let { WebPageRequest(it) }
@@ -262,8 +262,9 @@ data class SourceNetworkResponse(
 )
 
 /**
- * Requests are authorized by a Host-owned, immutable policy bound to the current Source
- * service. Implementations must not assume that arbitrary URLs, methods, or headers are allowed.
+ * Requests run through the Host broker bound to the current Source service: HTTPS GET/HEAD only,
+ * to public hosts, with Host-controlled cookies and headers. Implementations must not assume that
+ * arbitrary methods or headers are allowed.
  */
 fun interface SourceNetwork {
     suspend fun execute(request: SourceNetworkRequest): SourceNetworkResponse

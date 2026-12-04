@@ -28,7 +28,7 @@ private const val PREFETCH_POSTS_AROUND_VIEWPORT = 3
  */
 internal fun inlineImageRequest(
     context: Context,
-    model: ResourceModel,
+    model: String,
     widthPx: Int,
     aspectRatioKey: String,
 ): ImageRequest = ImageRequest.Builder(context)
@@ -69,7 +69,7 @@ fun PrefetchPostImages(
                         posts[index].content.filterIsInstance<Paragraph.ImageInfo>().forEach { image ->
                             val url = selectImageUrl(image.raw, image.thumb, alwaysUseRawImage)
                             if (!requested.add(url) || ImageAspectRatioCache.get(url) != null) return@forEach
-                            val model = resourceModelOrNull(url) ?: return@forEach
+                            val model = mediaUrlOrNull(url) ?: return@forEach
                             pending += context.imageLoader.enqueue(inlineImageRequest(context, model, widthPx, url))
                         }
                     }

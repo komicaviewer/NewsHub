@@ -21,49 +21,38 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import tw.kevinzhang.extension_api.ExternalLinkHandle
-import tw.kevinzhang.newshub.auth.ExternalLinkPreview
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tw.kevinzhang.newshub.auth.WebPageGrant
-import tw.kevinzhang.newshub.auth.sourceSessionManager
 import tw.kevinzhang.newshub.ui.thread.InAppWebViewDialog
 
 /** A post-body link: the user picks the external browser or the in-app WebView for it. */
 @Composable
-internal fun ExternalLinkButton(handleModel: String, label: @Composable (String) -> Unit) {
+internal fun ExternalLinkButton(url: String, label: @Composable (String) -> Unit) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val sessionManager = remember(context) { context.sourceSessionManager() }
-    val handle = remember(handleModel) { ExternalLinkHandle.parse(handleModel) }
-    var preview by remember { mutableStateOf<ExternalLinkPreview?>(null) }
+    val httpUrl = remember(url) { url.toHttpUrlOrNull()?.toString() }
+    var choosing by remember { mutableStateOf(false) }
     var webPage by remember { mutableStateOf<WebPageGrant?>(null) }
 
     TextButton(
-        onClick = {
-            handle ?: return@TextButton
-            preview = runCatching { sessionManager.peekExternalLink(handle) }.getOrNull()
-            if (preview == null) Toast.makeText(context, "連結已失效", Toast.LENGTH_SHORT).show()
-        },
-        enabled = handle != null,
+        onClick = { choosing = true },
+        enabled = httpUrl != null,
         contentPadding = PaddingValues(0.dp),
         shape = RectangleShape,
-    ) { label(if (handle == null) "連結已封鎖" else "開啟連結") }
+    ) { label(if (httpUrl == null) "連結已封鎖" else "開啟連結") }
 
-    val current = preview
-    if (current != null && handle != null) {
+    if (choosing && httpUrl != null) {
         ExternalLinkChooserDialog(
-            url = current.url,
-            onDismiss = { preview = null },
+            url = httpUrl,
+            onDismiss = { choosing = false },
             onOpenInBrowser = {
-                preview = null
-                runCatching { uriHandler.openUri(sessionManager.consumeExternalLink(handle)) }
+                choosing = false
+                runCatching { uriHandler.openUri(httpUrl) }
                     .onFailure { Toast.makeText(context, "無法開啟連結", Toast.LENGTH_SHORT).show() }
             },
             onOpenInWebView = {
-                preview = null
-                webPage = runCatching { sessionManager.consumeExternalLinkForWebView(handle) }.getOrNull()
-                if (webPage == null) {
-                    Toast.makeText(context, "此連結不允許在 App 內開啟", Toast.LENGTH_SHORT).show()
-                }
+                choosing = false
+                webPage = WebPageGrant(httpUrl, referer = null, cookies = emptyList())
             },
         )
     }

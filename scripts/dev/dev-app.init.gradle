@@ -1,11 +1,11 @@
-// Build the device dev App against the dev trust root and the dev branch of the extension repository.
-def devTrustBaseUrl = 'https://raw.githubusercontent.com/komicaviewer/extensions/dev'
+// Build the device dev App against the dev branch of the extension repository.
+def devRepositoryBaseUrl = 'https://raw.githubusercontent.com/komicaviewer/extensions/dev'
 def devExtensionPackageSuffix = '.debug'
 
 // Project properties are snapshotted before init scripts run, so the dev values are exposed as
 // project extra properties; the build scripts resolve them through findProperty (same as -P).
 gradle.beforeProject { project ->
-    project.ext.newshubTrustBaseUrl = devTrustBaseUrl
+    project.ext.newshubRepositoryBaseUrl = devRepositoryBaseUrl
     project.ext.newshubExtensionPackageSuffix = devExtensionPackageSuffix
 }
 
@@ -14,15 +14,5 @@ allprojects {
         android.buildTypes.debug.applicationIdSuffix = '.debug'
         // Dev App label and launcher badge, so it cannot be confused with the production App.
         android.sourceSets.debug.res.srcDirs += layout.projectDirectory.dir('src/dev/res').asFile
-    }
-    if (project.path == ':marketplace') {
-        plugins.withId('com.android.library') {
-            def devRoot = layout.projectDirectory.file('src/dev/assets/extension-root.json').asFile
-            if (!devRoot.isFile()) {
-                throw new GradleException('Dev App build requires marketplace/src/dev/assets/extension-root.json')
-            }
-            // Debug builds use the dev root instead of src/debug fixtures or the production root.
-            android.sourceSets.debug.assets.setSrcDirs([layout.projectDirectory.dir('src/dev/assets').asFile])
-        }
     }
 }

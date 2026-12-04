@@ -5,10 +5,10 @@ import kotlinx.coroutines.flow.*
 import tw.kevinzhang.marketplace.*
 import tw.kevinzhang.newshub.repo.RepositoryAccessStatusStore
 
-/** Access health is distinct from trust state; never resumes a user-suspended or revoked source. */
+/** Access health is distinct from the user-controlled state; never resumes a user-suspended or revoked source. */
 class GitHubRepositoryAccessMonitor(scope: CoroutineScope, session: StateFlow<GitHubSessionState>,
-    domains: Flow<List<RepositoryTrustDomain>>, credential: () -> RepositoryAccessCredential?,
-    verify: suspend (RepositoryTrustDomain, RepositoryAccessCredential) -> Unit,
+    domains: Flow<List<RepositoryDomain>>, credential: () -> RepositoryAccessCredential?,
+    verify: suspend (RepositoryDomain, RepositoryAccessCredential) -> Unit,
     statuses: RepositoryAccessStatusStore) {
     init {
         scope.launch {

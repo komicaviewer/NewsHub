@@ -40,26 +40,31 @@ NewsHub/
 1. APK extension sources from `ExtensionManager.installedExtensions`
 
 ### ExtensionManager (`extension-loader`)
-Singleton. Queries the explicit `tw.kevinzhang.newshub.extension.SERVICE` contract, verifies the official package, signer history, Service flags, permission, and Source metadata, then binds by explicit `ComponentName`. Extension code never loads into the Host process.
+Singleton. Queries the explicit `tw.kevinzhang.newshub.extension.SERVICE` contract, verifies Service flags, bind permission, Source metadata, and generic package/signer sanity (no split APKs, no requested Android permissions, exactly one current signer), then binds by explicit `ComponentName`. Any installed APK that satisfies this contract loads, including sideloaded ones; repository metadata is not consulted. `SourceIdentity` uses the builtin repository domain and the oldest certificate in the signing history. Extension code never loads into the Host process.
 
 ### ExtensionReceiver (`app`)
 `@AndroidEntryPoint` BroadcastReceiver at `tw.kevinzhang.newshub.extension.ExtensionReceiver`. Listens for `PACKAGE_ADDED/REPLACED/REMOVED`, filters to NewsHub extensions, calls `ExtensionManager.notifyPackageChanged/Removed`.
 
 ### Marketplace (`marketplace` module)
-`MarketplaceRepository` interface:
-- `fetchRepoMetadata(repoUrl)` / `fetchExtensions(repoUrl)` — refresh threshold-signed,
-  expiring repository metadata from the one code-owned official origin
-- `downloadApk(info)` — verifies signed length/hash, package/version, signing lineage,
-  requested permissions, and the exact isolated-Service manifest before install
-- `getInstallState(info)` — compares the installed version and current signer with
-  the verified target policy
+`MarketplaceRepository` interface, keyed by a `RepositoryDomain` (base URL + access + local state):
+- `fetchRepoMetadata(domain)` / `fetchExtensions(domain)` — read the plain `repo.json` and
+  `index.min.json` (see [Repository layout](#repository-layout))
+- `validateRepository(domain, credential)` — reads both files before a repository is added
+- `downloadApk(domain, info)` — plain download of `apk/<apkName>` to a cache file, then the
+  system installer
+- `getInstallState(info)` — compares the installed versionCode with the index versionCode;
+  Android's installer itself rejects signature-mismatched updates
 
-The updater is pinned to the embedded root and supports old+new threshold root
-rotation, rollback/freeze protection, bounded responses, and no redirects. Custom
-repository origins and the legacy unsigned `repo.json`/`index.json` path fail closed.
+Public HTTPS repositories are read directly; private GitHub repositories are read through the
+GitHub Contents API with a PAT or the signed-in GitHub account. Responses are bounded and
+redirects are refused. The official repository base URL is `BuildConfig.OFFICIAL_REPOSITORY_BASE_URL`
+(`newshubRepositoryBaseUrl`; the dev init script points it at the `dev` branch).
 
 ### RepoRepository (`app`)
-Persists user-configured repo URLs in DataStore (`repo_settings`). Interface: `getRepoUrls(): Flow<Set<String>>`, `addRepoUrl`, `removeRepoUrl`.
+Persists repositories in DataStore (`repo_settings`, key `repository_trust_domains_v1`; older
+entries with removed trust fields still decode). Interface: `getRepositoryDomains()`,
+`addRepositoryDomain`, `setRepositoryDomainState` (ACTIVE / SUSPENDED / REVOKED, user-controlled),
+`addRepoUrl`, `removeRepoUrl`.
 
 ---
 
@@ -81,20 +86,14 @@ manifest, broker, and marketplace contract.
 
 ---
 
-## Trusted repository layout
+## Repository layout
 
 ```text
-metadata/root.json
-metadata/timestamp.json
-metadata/<version>.snapshot.json
-metadata/<version>.targets.json
-targets/apk/<content-versioned-name>.apk
+repo.json          {name, iconUrl, description, baseUrl, website, ...}
+index.min.json     [{pkg, name, versionCode, versionName, lang, apkName, iconName, sources: [...]}]
+apk/<apkName>
+icon/<iconName>
 ```
-
-The root and targets roles use 2-of-2 signatures; snapshot and timestamp use
-separate 1-of-1 roles. Signed target custom metadata binds package name,
-version, signing-lineage root, approved current signers, exact Source services,
-protocol, and Host network-policy hash.
 
 ---
 
@@ -107,7 +106,6 @@ protocol, and Host network-policy hash.
 | `CollectionModule`  | Collection/history/saved repositories, `SourceIdentityRepository`, Room DB (version 8) |
 | `AppModule`         | `authDataStore`, `@Named("repoDataStore")`, `ImageLoader`, `ApplicationScope`                  |
 | `RepoModule`        | `RepoRepository`                                                                               |
-| `ExtensionTrustModule` | Verified repository trust snapshot → loader trust provider                                 |
 | `NetworkModule`     | Host-only broker `OkHttpClient`; never passed to extension code                                |
 
 ---
@@ -147,16 +145,12 @@ Sub-screens (pushed on stack):
 | Repo | Purpose |
 |------|---------|
 | `komicaviewer/extensions-source` | Source code for third-party extensions (modelled after keiyoushi, **flat `src/<name>/`**, no language subdirs) |
-| `komicaviewer/extensions` | Destination-owned signed metadata, targets, and admission policy |
+| `komicaviewer/extensions` | Published `repo.json`, `index.min.json`, `apk/`, and `icon/` read by Marketplace |
 
 CI/CD first builds/tests without secrets, then signs each bundle in its own
-protected environment. A credential-isolated aggregator creates a candidate;
-the destination repository validates signatures, Source ownership, canonical
-Host policy hashes, threshold metadata, rollback rules, and the full catalog.
-
-Each `extension-sign-<module>` environment owns only that bundle's signing
-material. Distribution credentials are exposed only to the final publishing
-step. TUF role keys are separate from Android APK signing keys.
+protected environment. Each `extension-sign-<module>` environment owns only that
+bundle's signing material. Distribution credentials are exposed only to the final
+publishing step.
 
 ---
 
@@ -168,7 +162,7 @@ step. TUF role keys are separate from Android APK signing keys.
 | Table | Entity | Purpose |
 |-------|--------|---------|
 | `collections` | `CollectionEntity` | User-created named collections |
-| `source_identities` | `SourceIdentityEntity` | Package + stable signing-lineage anchor + local Source ID |
+| `source_identities` | `SourceIdentityEntity` | Package + oldest signing certificate + local Source ID |
 | `board_subscriptions` | `BoardSubscriptionEntity` | Boards subscribed per collection and Source identity |
 | `reading_history` | `ReadingHistoryEntity` | Thread read history keyed by Source identity + thread |
 | `saved_posts` | `SavedPostEntity` | Bookmarked threads with contained opaque asset references |
@@ -179,13 +173,10 @@ step. TUF role keys are separate from Android APK signing keys.
 
 ---
 
-## Release activation gate
+## Release environment guard
 
-Release builds intentionally fail until the reviewed production threshold root
-is installed at `marketplace/src/main/assets/extension-root.json`, the seven
-per-package protected signing environments are provisioned, and the
-destination-owned production policy pins those lineages. Debug fixtures and
-ephemeral emulator keys must never be promoted to production.
+Release builds fail when dev environment values are set: a non-production
+`newshubRepositoryBaseUrl` or a `newshubExtensionPackageSuffix`.
 
 ---
 

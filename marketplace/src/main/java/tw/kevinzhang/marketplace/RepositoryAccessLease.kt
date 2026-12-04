@@ -2,7 +2,7 @@ package tw.kevinzhang.marketplace
 
 import kotlinx.coroutines.*
 
-/** Cancels a complete operation, including metadata verification and installer handoff, on logout. */
+/** Cancels a complete operation, including index fetches and installer handoff, on logout. */
 suspend fun <T> RepositoryAccessCredential.authorized(action: suspend () -> T): T = coroutineScope {
     ensureCurrent()
     val current = currentCoroutineContext()[Job]!!

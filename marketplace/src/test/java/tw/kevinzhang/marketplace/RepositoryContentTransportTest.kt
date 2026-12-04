@@ -17,25 +17,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RepositoryContentTransportTest {
-    @Test fun `logout during response prevents returned metadata`() {
+    @Test fun `logout during response prevents returned content`() {
         val lifetime = kotlinx.coroutines.Job()
         val credential = RepositoryAccessCredential.githubToken("secret").leased(lifetime) { }
         val client = clientResponding { chain ->
             lifetime.cancel()
-            response(chain.request(), 200, ROOT_BYTES)
+            response(chain.request(), 200, INDEX_BYTES)
         }
         assertThrows(Exception::class.java) {
-            runBlocking { githubTransport(client, credential).fetchRequired(VIRTUAL_ROOT, 1024) }
+            runBlocking { githubTransport(client, credential).fetchRequired(VIRTUAL_INDEX, 1024) }
         }
     }
     @Test fun `GitHub subdirectory stays inside repository and ref is encoded once`() = runBlocking {
         val client = clientResponding { chain ->
-            assertEquals("https://api.github.com/repos/acme/private-repo/contents/%E5%A5%97%E4%BB%B6/repo/metadata/root.json?ref=release%2Fv1", chain.request().url.toString())
-            response(chain.request(), 200, ROOT_BYTES)
+            assertEquals("https://api.github.com/repos/acme/private-repo/contents/%E5%A5%97%E4%BB%B6/repo/index.min.json?ref=release%2Fv1", chain.request().url.toString())
+            response(chain.request(), 200, INDEX_BYTES)
         }
         val transport = RepositoryContentTransport(client, "https://github.com/acme/private-repo",
             RepositoryAccessDescriptor.githubContents("release/v1", "套件/repo"), "domain", { RepositoryAccessCredential.githubToken("token") })
-        assertArrayEquals(ROOT_BYTES, transport.fetchRequired(VIRTUAL_ROOT, 1024))
+        assertArrayEquals(INDEX_BYTES, transport.fetchRequired(VIRTUAL_INDEX, 1024))
     }
 
     @Test fun `repository directories reject encoded traversal and external paths`() {
@@ -50,20 +50,20 @@ class RepositoryContentTransportTest {
         val client = clientResponding { chain ->
             val request = chain.request()
             assertEquals(
-                "https://api.github.com/repos/acme/private-repo/contents/metadata/root.json?ref=release%2Fstable",
+                "https://api.github.com/repos/acme/private-repo/contents/index.min.json?ref=release%2Fstable",
                 request.url.toString(),
             )
             assertEquals("Bearer $token", request.header("Authorization"))
             assertEquals("application/vnd.github.raw+json", request.header("Accept"))
             assertEquals("2026-03-10", request.header("X-GitHub-Api-Version"))
-            response(request, 200, ROOT_BYTES)
+            response(request, 200, INDEX_BYTES)
         }
         val transport = githubTransport(client, RepositoryAccessCredential.githubToken(token))
 
         assertArrayEquals(
-            ROOT_BYTES,
+            INDEX_BYTES,
             transport.fetchRequired(
-                "https://github.com/acme/private-repo/metadata/root.json".toHttpUrl(),
+                "https://github.com/acme/private-repo/index.min.json".toHttpUrl(),
                 1024,
             ),
         )
@@ -73,9 +73,9 @@ class RepositoryContentTransportTest {
     fun `public HTTPS transport preserves URL and never sends authorization`() = runBlocking {
         val client = clientResponding { chain ->
             val request = chain.request()
-            assertEquals("https://repo.example.test/dist/metadata/root.json", request.url.toString())
+            assertEquals("https://repo.example.test/dist/index.min.json", request.url.toString())
             assertEquals(null, request.header("Authorization"))
-            response(request, 200, ROOT_BYTES)
+            response(request, 200, INDEX_BYTES)
         }
         val transport = RepositoryContentTransport(
             client,
@@ -86,22 +86,20 @@ class RepositoryContentTransportTest {
         )
 
         assertArrayEquals(
-            ROOT_BYTES,
+            INDEX_BYTES,
             transport.fetchRequired(
-                "https://repo.example.test/dist/metadata/root.json".toHttpUrl(),
+                "https://repo.example.test/dist/index.min.json".toHttpUrl(),
                 1024,
             ),
         )
     }
 
     @Test
-    fun `GitHub transport maps root rotation online metadata and APK paths`() = runBlocking {
+    fun `GitHub transport maps index and APK paths`() = runBlocking {
         val expectedPaths = listOf(
-            "metadata/2.root.json",
-            "metadata/timestamp.json",
-            "metadata/3.snapshot.json",
-            "metadata/4.targets.json",
-            "targets/apk/org.example.extension.apk",
+            "repo.json",
+            "index.min.json",
+            "apk/org.example.extension.apk",
         )
         var requestIndex = 0
         val client = clientResponding { chain ->
@@ -134,7 +132,7 @@ class RepositoryContentTransportTest {
         }.build()
         val missing = assertThrows(RepositoryAccessRequiredException::class.java) {
             runBlocking {
-                githubTransport(noNetwork, null).fetchRequired(VIRTUAL_ROOT, 1024)
+                githubTransport(noNetwork, null).fetchRequired(VIRTUAL_INDEX, 1024)
             }
         }
         assertEquals(RepositoryAccessFailureReason.MISSING_CREDENTIAL, missing.reason)
@@ -148,7 +146,7 @@ class RepositoryContentTransportTest {
             val error = assertThrows(RepositoryAccessRequiredException::class.java) {
                 runBlocking {
                     githubTransport(client, RepositoryAccessCredential.githubToken(secret))
-                        .fetchRequired(VIRTUAL_ROOT, 1024)
+                        .fetchRequired(VIRTUAL_INDEX, 1024)
                 }
             }
             assertEquals(reason, error.reason)
@@ -158,33 +156,21 @@ class RepositoryContentTransportTest {
     }
 
     @Test
-    fun `optional GitHub root 404 remains absence while required 404 is typed`() = runBlocking {
-        val client = clientResponding { chain -> response(chain.request(), 404) }
-        val transport = githubTransport(client, RepositoryAccessCredential.githubToken("token"))
-
-        assertEquals(null, transport.fetchOptional(VIRTUAL_ROOT, 1024))
-        val error = assertThrows(RepositoryAccessRequiredException::class.java) {
-            runBlocking { transport.fetchRequired(VIRTUAL_ROOT, 1024) }
-        }
-        assertEquals(RepositoryAccessFailureReason.NOT_FOUND_OR_INACCESSIBLE, error.reason)
-    }
-
-    @Test
     fun `similar prefix and target path escape are rejected before network`() {
         assertFalse(
             isWithinRepositoryBase(
                 "https://github.com/acme/repo/".toHttpUrl(),
-                "https://github.com/acme/repository/metadata/root.json".toHttpUrl(),
+                "https://github.com/acme/repository/index.min.json".toHttpUrl(),
             ),
         )
         val noNetwork = OkHttpClient.Builder().addInterceptor {
             throw AssertionError("Escaped path must fail before network access")
         }.build()
         val transport = githubTransport(noNetwork, RepositoryAccessCredential.githubToken("token"))
-        assertThrows(TrustedMetadataException::class.java) {
+        assertThrows(RepositoryException::class.java) {
             runBlocking {
                 transport.fetchRequired(
-                    "https://github.com/acme/private-repository/metadata/root.json".toHttpUrl(),
+                    "https://github.com/acme/private-repository/index.min.json".toHttpUrl(),
                     1024,
                 )
             }
@@ -200,20 +186,20 @@ class RepositoryContentTransportTest {
                 headers = headersOf("Location", "https://objects.example.test/secret"),
             )
         }
-        assertThrows(TrustedMetadataException::class.java) {
+        assertThrows(RepositoryException::class.java) {
             runBlocking {
                 githubTransport(redirectClient, RepositoryAccessCredential.githubToken("token"))
-                    .fetchRequired(VIRTUAL_ROOT, 1024)
+                    .fetchRequired(VIRTUAL_INDEX, 1024)
             }
         }
 
         val oversizedClient = clientResponding { chain ->
             response(chain.request(), 200, ByteArray(5))
         }
-        assertThrows(TrustedMetadataException::class.java) {
+        assertThrows(RepositoryException::class.java) {
             runBlocking {
                 githubTransport(oversizedClient, RepositoryAccessCredential.githubToken("token"))
-                    .fetchRequired(VIRTUAL_ROOT, 4)
+                    .fetchRequired(VIRTUAL_INDEX, 4)
             }
         }
     }
@@ -257,7 +243,7 @@ class RepositoryContentTransportTest {
         .build()
 
     private companion object {
-        val ROOT_BYTES = "root".toByteArray()
-        val VIRTUAL_ROOT = "https://github.com/acme/private-repo/metadata/root.json".toHttpUrl()
+        val INDEX_BYTES = "[]".toByteArray()
+        val VIRTUAL_INDEX = "https://github.com/acme/private-repo/index.min.json".toHttpUrl()
     }
 }

@@ -25,11 +25,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import tw.kevinzhang.data.SavedPostAssetStore
-import tw.kevinzhang.extension_api.HostResourceProvider
 import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Post
-import tw.kevinzhang.newshub.auth.ResourceHandleFetcher
-import tw.kevinzhang.newshub.ui.component.resourceModelOrNull
+import tw.kevinzhang.newshub.ui.component.mediaUrlOrNull
 import tw.kevinzhang.newshub.ui.component.selectImageUrl
 import java.io.File
 import kotlin.coroutines.resume
@@ -50,7 +48,6 @@ suspend fun capturePostsAsFiles(
     alwaysUseRawImage: Boolean,
     sourceId: String,
     threadId: String,
-    resourceProvider: HostResourceProvider,
 ): List<String> {
     val assetStore = SavedPostAssetStore.forAppFilesDirectory(activity.filesDir)
     val dir = assetStore.threadDirectory(sourceId, threadId)
@@ -61,9 +58,6 @@ suspend fun capturePostsAsFiles(
     val softwareImageLoader = ImageLoader.Builder(activity)
         .allowHardware(false)
         .diskCachePolicy(CachePolicy.DISABLED)
-        .components {
-            add(ResourceHandleFetcher.Factory(resourceProvider))
-        }
         .build()
 
     try {
@@ -99,7 +93,7 @@ private suspend fun preLoadImages(
         post.content.filterIsInstance<Paragraph.ImageInfo>().forEach { image ->
             add(selectImageUrl(image.raw, image.thumb, alwaysUseRawImage))
         }
-    }.mapNotNull(::resourceModelOrNull).distinct()
+    }.mapNotNull(::mediaUrlOrNull).distinct()
 
     withContext(Dispatchers.IO) {
         models.map { model ->

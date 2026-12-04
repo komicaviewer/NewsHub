@@ -24,7 +24,6 @@ import tw.kevinzhang.data.CollectionRepository
 import tw.kevinzhang.data.SourceIdentityRepository
 import tw.kevinzhang.extension_api.AuthState
 import tw.kevinzhang.extension_api.AuthenticatedSource
-import tw.kevinzhang.extension_api.HostResourceProvider
 import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.SourceFailure
 import tw.kevinzhang.extension_api.SourceFailures
@@ -32,8 +31,6 @@ import tw.kevinzhang.extension_api.model.Board
 import tw.kevinzhang.extension_api.model.BoardPageRequest
 import tw.kevinzhang.extension_loader.ExtensionLoader
 import tw.kevinzhang.extension_loader.ExtensionManager
-import tw.kevinzhang.extension_loader.ExtensionTrustPolicyProvider
-import tw.kevinzhang.extension_loader.RepositoryTrustDomainState
 import tw.kevinzhang.newshub.auth.SourceSessionManager
 import javax.inject.Inject
 
@@ -65,11 +62,9 @@ internal data class SourceBoardLoad(
 class BoardsViewModel @Inject constructor(
     private val extensionLoader: ExtensionLoader,
     extensionManager: ExtensionManager,
-    trustPolicyProvider: ExtensionTrustPolicyProvider,
     private val collectionRepo: CollectionRepository,
     private val sourceIdentityRepository: SourceIdentityRepository,
     private val sessionManager: SourceSessionManager,
-    internal val resourceProvider: HostResourceProvider,
     private val catalogCache: BoardCatalogCache,
 ) : ViewModel() {
 
@@ -98,15 +93,6 @@ class BoardsViewModel @Inject constructor(
             SharingStarted.WhileSubscribed(5_000),
             extensionManager.quarantinedExtensions.value.size,
         )
-
-    val repositoryDomainStates: StateFlow<Map<String, RepositoryTrustDomainState>> =
-        trustPolicyProvider.changes
-            .map { trustPolicyProvider.domainStates() }
-            .stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(5_000),
-                trustPolicyProvider.domainStates(),
-            )
 
     val collections = collectionRepo.observeCollections()
 

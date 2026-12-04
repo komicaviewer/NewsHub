@@ -92,7 +92,7 @@ import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Post
 import tw.kevinzhang.newshub.ui.component.Small
 import tw.kevinzhang.newshub.ui.component.View
-import tw.kevinzhang.newshub.ui.component.resourceModelOrNull
+import tw.kevinzhang.newshub.ui.component.mediaUrlOrNull
 
 private val MediaCanvas = Color(0xFF08070A)
 private const val GalleryLayoutAnimationMillis = 260
@@ -366,7 +366,7 @@ private fun GalleryMediaPager(
                         onZoomedChange = onZoomedChange,
                     ) {
                         AsyncImage(
-                            model = resourceModelOrNull(item.raw),
+                            model = mediaUrlOrNull(item.raw),
                             contentDescription = "媒體 ${page + 1}，共 ${mediaItems.size} 個",
                             onSuccess = { loaded = true },
                         )
@@ -375,7 +375,7 @@ private fun GalleryMediaPager(
             }
 
             is Paragraph.VideoInfo -> VideoPlayer(
-                handleModel = item.url,
+                url = item.url,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -668,7 +668,7 @@ private fun GalleryThumbnailRail(
             ) {
                 when (item) {
                     is Paragraph.ImageInfo -> AsyncImage(
-                        model = resourceModelOrNull(item.thumb ?: item.raw),
+                        model = mediaUrlOrNull(item.thumb ?: item.raw),
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
@@ -700,7 +700,7 @@ private fun PostHeader(post: Post, modifier: Modifier = Modifier) {
     ) {
         post.sourceIconUrl?.let { iconUrl ->
             AsyncImage(
-                model = resourceModelOrNull(iconUrl),
+                model = mediaUrlOrNull(iconUrl),
                 contentDescription = null,
                 modifier = Modifier.size(36.dp).clip(CircleShape),
                 contentScale = ContentScale.Crop,

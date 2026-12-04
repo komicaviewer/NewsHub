@@ -2,32 +2,12 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 import subprocess
 import sys
 from typing import Callable
 
-from release_contract import ReleaseContractError, load_strict_json, parse_release_tag, require_commit_sha
-
-
-def validate_production_root(source_root: Path) -> None:
-    production = source_root / "marketplace/src/main/assets/extension-root.json"
-    debug = source_root / "marketplace/src/debug/assets/extension-root.json"
-    if not production.is_file() or production.stat().st_size == 0:
-        raise ReleaseContractError("reviewed production TUF root is not provisioned")
-    if production.stat().st_size > 256 * 1024:
-        raise ReleaseContractError("production TUF root exceeds its size limit")
-    raw = production.read_text(encoding="utf-8")
-    root = load_strict_json(raw, maximum_bytes=256 * 1024)
-    signed = root.get("signed")
-    signatures = root.get("signatures")
-    if set(root) != {"signed", "signatures"} or not isinstance(signed, dict):
-        raise ReleaseContractError("production TUF root envelope is invalid")
-    if signed.get("_type") != "root" or not isinstance(signatures, list) or not signatures:
-        raise ReleaseContractError("production TUF root identity is invalid")
-    if debug.is_file() and production.read_bytes() == debug.read_bytes():
-        raise ReleaseContractError("debug fixture TUF root cannot be promoted to production")
+from release_contract import ReleaseContractError, parse_release_tag, require_commit_sha
 
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
@@ -99,7 +79,6 @@ def main() -> int:
     args = parser.parse_args()
     try:
         validate_git_source(args.source_root, args.tag, args.commit_sha)
-        validate_production_root(args.source_root)
     except (OSError, UnicodeDecodeError, subprocess.CalledProcessError, ReleaseContractError) as exc:
         print(f"release source validation failed: {exc}", file=sys.stderr)
         return 1

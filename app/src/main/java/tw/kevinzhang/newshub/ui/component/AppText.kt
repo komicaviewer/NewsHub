@@ -51,13 +51,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import tw.kevinzhang.extension_api.ExternalLinkHandle
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.RichTextColor
 import tw.kevinzhang.extension_api.model.RichTextEmphasis
 import tw.kevinzhang.extension_api.model.RichTextLayout
 import tw.kevinzhang.newshub.ui.component.gallery.VideoPlayer
-import tw.kevinzhang.newshub.auth.hostResourceProvider
 
 @Composable
 fun AppText(
@@ -453,9 +452,7 @@ private fun RichTextParagraph(
     style: TextStyle,
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val resourceProvider = remember(context) { context.hostResourceProvider() }
     val text = buildAnnotatedString {
         runs.forEach { run ->
             val start = length
@@ -492,7 +489,7 @@ private fun RichTextParagraph(
             text.getStringAnnotations(RICH_TEXT_URL_TAG, offset, offset)
                 .firstOrNull()
                 ?.item
-                ?.let { openExternalLink(it, resourceProvider::consumeExternalLink, uriHandler::openUri) }
+                ?.let { openExternalLink(it, uriHandler::openUri) }
         },
     )
 }
@@ -645,7 +642,7 @@ fun Paragraph.ImageInfo.View(
     onClick: (() -> Unit)? = null
 ) {
     val url = selectImageUrl(raw, thumb, alwaysUseRawImage)
-    val model = resourceModelOrNull(url)
+    val model = mediaUrlOrNull(url)
     var aspectRatio by remember(url) { mutableStateOf(ImageAspectRatioCache.get(url)) }
     val maxImageHeight = LocalConfiguration.current.screenHeightDp.dp
     val context = LocalContext.current
@@ -685,19 +682,22 @@ private const val PLACEHOLDER_ASPECT_RATIO = 16f / 9f
 @Composable
 fun Paragraph.VideoInfo.View(onClick: (() -> Unit)? = null) {
     VideoPlayer(
-        handleModel = url,
+        url = url,
         modifier = Modifier.fillMaxWidth().height(220.dp),
     )
 }
 
+/**
+ * Opens an http(s) link in the user's browser. Other schemes (intent:, javascript:, file: ...)
+ * are rejected so an extension cannot launch apps or run code through a link.
+ */
 internal fun openExternalLink(
-    handleModel: String,
-    consume: (ExternalLinkHandle) -> String,
+    url: String,
     openUri: (String) -> Unit,
 ): Boolean {
-    val handle = ExternalLinkHandle.parse(handleModel) ?: return false
+    val httpUrl = url.toHttpUrlOrNull() ?: return false
     return runCatching {
-        openUri(consume(handle))
+        openUri(httpUrl.toString())
         true
     }.getOrDefault(false)
 }

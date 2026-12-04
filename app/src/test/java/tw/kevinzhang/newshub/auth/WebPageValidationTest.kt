@@ -1,64 +1,72 @@
 package tw.kevinzhang.newshub.auth
 
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Cookie
+import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import tw.kevinzhang.extension_api.NamedHostCapabilities
-import tw.kevinzhang.extension_api.NetworkOperationPolicy
-import tw.kevinzhang.extension_api.NetworkOperations
-import tw.kevinzhang.extension_api.NetworkRequestRule
-import tw.kevinzhang.extension_api.SourceNetworkPolicy
+import tw.kevinzhang.extension_api.model.WebPageRequest
 
 class WebPageValidationTest {
-    private val policy = SourceNetworkPolicy(
-        exactHosts = setOf("2cat.org", "2cat.uk"),
-        operations = emptyMap(),
-        namedCapabilities = setOf(NamedHostCapabilities.EXTERNAL_LINK),
-        policyVersion = 2,
-        resourceExactHosts = emptySet(),
-        externalExactHosts = setOf("2cat.org"),
-        authExactHosts = emptySet(),
-        requestRules = listOf(
-            NetworkRequestRule(
-                exactHosts = setOf("2cat.org"),
-                operation = NetworkOperationPolicy(NetworkOperations.SOURCE_READ, setOf("GET"), setOf("/hiso/")),
-            ),
-            NetworkRequestRule(
-                exactHosts = setOf("2cat.uk"),
-                operation = NetworkOperationPolicy(
-                    NetworkOperations.SOURCE_READ,
-                    setOf("GET"),
-                    setOf("/"),
-                    credentialed = true,
-                ),
-            ),
-        ),
-    )
-
-    @Test fun `accepts request host that is not an external host`() {
-        assertEquals("2cat.uk", validateWebPageUrl("https://2cat.uk/cellphone/?res=1", policy).host)
+    private val sessionCookie = Cookie.Builder()
+        .name("sid")
+        .value("secret")
+        .hostOnlyDomain("2cat.uk")
+        .path("/")
+        .build()
+    private val requestedUrls = mutableListOf<HttpUrl>()
+    private val sourceCookies: (HttpUrl) -> List<Cookie> = { url ->
+        requestedUrls += url
+        listOf(sessionCookie)
     }
 
-    @Test fun `rejects host outside the signed policy`() {
-        assertThrows(IllegalArgumentException::class.java) {
-            validateWebPageUrl("https://evil.example/", policy)
+    @Test fun `https page carries this Source's cookies`() {
+        val grant = buildWebPageGrant(WebPageRequest("https://2cat.uk/cellphone/?res=1"), sourceCookies)
+
+        assertEquals("https://2cat.uk/cellphone/?res=1", grant.url)
+        assertEquals(listOf(sessionCookie), grant.cookies)
+        assertEquals(listOf("https://2cat.uk/cellphone/?res=1"), requestedUrls.map(HttpUrl::toString))
+    }
+
+    @Test fun `any public https host is allowed`() {
+        val grant = buildWebPageGrant(WebPageRequest("https://news.example.org/a"), sourceCookies)
+
+        assertEquals("https://news.example.org/a", grant.url)
+    }
+
+    @Test fun `plain http page opens without cookies`() {
+        val grant = buildWebPageGrant(WebPageRequest("http://2cat.uk/"), sourceCookies)
+
+        assertEquals("http://2cat.uk/", grant.url)
+        assertTrue(grant.cookies.isEmpty())
+        assertTrue(requestedUrls.isEmpty())
+    }
+
+    @Test fun `non http schemes are rejected`() {
+        listOf(
+            "javascript:alert(1)",
+            "intent://scan/#Intent;scheme=zxing;end",
+            "file:///data/data/tw.kevinzhang.newshub/shared_prefs/x.xml",
+            "content://media/external/images/1",
+            "newshub-link://0123456789abcdef/1/token",
+        ).forEach { url ->
+            assertThrows(url, IllegalArgumentException::class.java) {
+                buildWebPageGrant(WebPageRequest(url), sourceCookies)
+            }
         }
+        assertTrue(requestedUrls.isEmpty())
     }
 
-    @Test fun `accepts plain http on an authorized host`() {
-        assertEquals("http", validateWebPageUrl("http://2cat.uk/", policy).scheme)
-    }
+    @Test fun `referer is validated and kept`() {
+        val grant = buildWebPageGrant(
+            WebPageRequest("https://2cat.uk/", referer = "https://komica1.org/"),
+            sourceCookies,
+        )
+        assertEquals("https://komica1.org/", grant.referer)
 
-    @Test fun `rejects userinfo`() {
-        assertThrows(IllegalArgumentException::class.java) { validateWebPageUrl("https://a:b@2cat.uk/", policy) }
-    }
-
-    @Test fun `requires the external link capability`() {
         assertThrows(IllegalArgumentException::class.java) {
-            validateWebPageUrl("https://2cat.org/", policy.copy(namedCapabilities = emptySet()))
+            buildWebPageGrant(WebPageRequest("https://2cat.uk/", referer = "http://komica1.org/"), sourceCookies)
         }
     }
 
@@ -67,11 +75,5 @@ class WebPageValidationTest {
         assertThrows(IllegalArgumentException::class.java) { validateWebPageReferer("http://komica1.org/") }
         assertThrows(IllegalArgumentException::class.java) { validateWebPageReferer("https://u:p@komica1.org/") }
         assertThrows(IllegalArgumentException::class.java) { validateWebPageReferer("https://komica1.org/#x") }
-    }
-
-    @Test fun `cookies are installed only for credentialed request rules`() {
-        assertTrue(policy.isCredentialedRequest("https://2cat.uk/cellphone/?res=1".toHttpUrl()))
-        assertFalse(policy.isCredentialedRequest("https://2cat.org/hiso/pixmicat.php".toHttpUrl()))
-        assertFalse(policy.isCredentialedRequest("https://2cat.org/~futa/".toHttpUrl()))
     }
 }
