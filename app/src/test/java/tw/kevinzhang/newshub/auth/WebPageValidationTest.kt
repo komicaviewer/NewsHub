@@ -48,8 +48,11 @@ class WebPageValidationTest {
         }
     }
 
-    @Test fun `rejects plain http and userinfo`() {
-        assertThrows(IllegalArgumentException::class.java) { validateWebPageUrl("http://2cat.uk/", policy) }
+    @Test fun `accepts plain http on an authorized host`() {
+        assertEquals("http", validateWebPageUrl("http://2cat.uk/", policy).scheme)
+    }
+
+    @Test fun `rejects userinfo`() {
         assertThrows(IllegalArgumentException::class.java) { validateWebPageUrl("https://a:b@2cat.uk/", policy) }
     }
 

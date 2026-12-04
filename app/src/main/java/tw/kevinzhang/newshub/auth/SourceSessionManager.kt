@@ -173,7 +173,8 @@ class SourceSessionManager @Inject constructor(
         require(NamedHostCapabilities.EXTERNAL_LINK in policy.namedCapabilities) {
             "External link capability is not authorized"
         }
-        validateExternalLink(untrustedUrl, policy)
+        val url = validateExternalLink(untrustedUrl, policy)
+        val webViewAllowed = isExternalLinkWebViewAllowed(url, policy)
         val storageKey = identity.storageKey()
         return synchronized(resources) {
             val generation = requireNotNull(resourceGenerations[storageKey]) { "Source session is not active" }
@@ -183,19 +184,38 @@ class SourceSessionManager @Inject constructor(
             }
             val token = secureCapabilityToken()
             val handle = ExternalLinkHandle(storageKey.take(16), generation, token)
-            externalLinks[token] = ExternalLinkBinding(storageKey, generation, untrustedUrl)
+            externalLinks[token] = ExternalLinkBinding(storageKey, generation, url.toString(), webViewAllowed)
             handle
         }
     }
 
     override fun consumeExternalLink(handle: ExternalLinkHandle): String = synchronized(resources) {
+        val binding = currentExternalLink(handle)
+        externalLinks.remove(handle.token)
+        binding.url
+    }
+
+    /** Reads a link without consuming it, so the user can see where it leads before choosing. */
+    fun peekExternalLink(handle: ExternalLinkHandle): ExternalLinkPreview = synchronized(resources) {
+        val binding = currentExternalLink(handle)
+        ExternalLinkPreview(binding.url, binding.webViewAllowed)
+    }
+
+    /** Consumes a link for the in-app WebView: only signed external hosts, and never Source cookies. */
+    fun consumeExternalLinkForWebView(handle: ExternalLinkHandle): WebPageGrant = synchronized(resources) {
+        val binding = currentExternalLink(handle)
+        require(binding.webViewAllowed) { "External link host is not authorized for WebView" }
+        externalLinks.remove(handle.token)
+        WebPageGrant(binding.url, referer = null, cookies = emptyList())
+    }
+
+    private fun currentExternalLink(handle: ExternalLinkHandle): ExternalLinkBinding {
         val binding = requireNotNull(externalLinks[handle.token]) { "Unknown external link handle" }
         require(binding.storageKey.take(16) == handle.sourceSession) { "External link source mismatch" }
         require(binding.generation == handle.generation) { "Stale external link handle" }
         require(resourceGenerations[binding.storageKey] == handle.generation) { "Revoked external link handle" }
         require(resourceBrokers.containsKey(binding.storageKey)) { "Source broker is unavailable" }
-        externalLinks.remove(handle.token)
-        binding.url
+        return binding
     }
 
     override fun issueWebPage(
@@ -233,7 +253,7 @@ class SourceSessionManager @Inject constructor(
             webPages.remove(handle.token)
             binding
         }
-        val cookies = if (binding.policy.isCredentialedRequest(binding.url)) {
+        val cookies = if (binding.url.isHttps && binding.policy.isCredentialedRequest(binding.url)) {
             synchronized(sessions) { sessions[binding.storageKey] }?.jar?.cookiesFor(binding.url).orEmpty()
         } else {
             emptyList()
@@ -394,6 +414,7 @@ class SourceSessionManager @Inject constructor(
         val storageKey: String,
         val generation: Long,
         val url: String,
+        val webViewAllowed: Boolean,
     )
 
     private fun resolveResource(handle: ResourceHandle): Pair<ResourceBinding, SourceNetworkBroker> =
@@ -431,19 +452,30 @@ class SourceSessionManager @Inject constructor(
     }
 }
 
+/**
+ * Any http(s) link may go to the user's browser, which is the user's own choice of destination.
+ * Other schemes (intent:, javascript:, file:, market: ...) are rejected because they would let an
+ * untrusted Source launch apps or run code instead of opening a page.
+ */
 internal fun validateExternalLink(url: String, policy: SourceNetworkPolicy): HttpUrl {
     require(NamedHostCapabilities.EXTERNAL_LINK in policy.namedCapabilities) {
         "External link capability is not authorized"
     }
-    val parsed = url.toHttpsUrlOrNull() ?: throw IllegalArgumentException("External link must be HTTPS")
-    require(parsed.port == 443) { "External link uses a non-default port" }
-    require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "External link userinfo is forbidden" }
-    require(parsed.host.lowercase(Locale.ROOT) in policy.externalExactHosts) {
-        "External link host is not authorized"
-    }
-    require(!parsed.host.matches(Regex("[0-9.]+")) && ':' !in parsed.host) { "External link IP is forbidden" }
-    return parsed
+    return url.toHttpOrHttpsUrlOrNull() ?: throw IllegalArgumentException("External link must be HTTP or HTTPS")
 }
+
+/** The in-app WebView opens only the Source's signed external hosts. */
+internal fun isExternalLinkWebViewAllowed(url: HttpUrl, policy: SourceNetworkPolicy): Boolean =
+    url.port == HttpUrl.defaultPort(url.scheme) &&
+        url.username.isEmpty() && url.password.isEmpty() &&
+        url.host.lowercase(Locale.ROOT) in policy.externalExactHosts &&
+        !url.host.matches(Regex("[0-9.]+")) && ':' !in url.host
+
+/** What the link chooser shows before the user commits to a destination. */
+data class ExternalLinkPreview(
+    val url: String,
+    val webViewAllowed: Boolean,
+)
 
 /** A consumed in-app WebView page: the URL, its Referer, and the Source cookies to install for it. */
 data class WebPageGrant(
@@ -457,8 +489,8 @@ internal fun validateWebPageUrl(url: String, policy: SourceNetworkPolicy): HttpU
     require(NamedHostCapabilities.EXTERNAL_LINK in policy.namedCapabilities) {
         "External link capability is not authorized"
     }
-    val parsed = url.toHttpsUrlOrNull() ?: throw IllegalArgumentException("Web page must be HTTPS")
-    require(parsed.port == 443) { "Web page uses a non-default port" }
+    val parsed = url.toHttpOrHttpsUrlOrNull() ?: throw IllegalArgumentException("Web page must be HTTP or HTTPS")
+    require(parsed.port == HttpUrl.defaultPort(parsed.scheme)) { "Web page uses a non-default port" }
     require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "Web page userinfo is forbidden" }
     val host = parsed.host.lowercase(Locale.ROOT)
     require(host in policy.externalExactHosts || host in policy.exactHosts) { "Web page host is not authorized" }
@@ -541,6 +573,8 @@ internal fun sourceStorageKey(identity: SourceIdentity): String {
 private fun String.toHttpsUrlOrNull(): HttpUrl? = runCatching {
     toHttpUrl().takeIf { it.isHttps }
 }.getOrNull()
+
+private fun String.toHttpOrHttpsUrlOrNull(): HttpUrl? = runCatching { toHttpUrl() }.getOrNull()
 
 private fun AuthSpec.WebCookie.validCookieOrigins(policy: SourceNetworkPolicy): Set<HttpUrl> {
     val normalizedAllowedHosts = allowedHosts.asSequence()
