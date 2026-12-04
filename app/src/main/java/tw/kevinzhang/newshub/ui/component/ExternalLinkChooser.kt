@@ -51,7 +51,7 @@ internal fun ExternalLinkButton(handleModel: String, label: @Composable (String)
     val current = preview
     if (current != null && handle != null) {
         ExternalLinkChooserDialog(
-            preview = current,
+            url = current.url,
             onDismiss = { preview = null },
             onOpenInBrowser = {
                 preview = null
@@ -71,30 +71,34 @@ internal fun ExternalLinkButton(handleModel: String, label: @Composable (String)
 }
 
 @Composable
-private fun ExternalLinkChooserDialog(
-    preview: ExternalLinkPreview,
+internal fun ExternalLinkChooserDialog(
+    url: String?,
     onDismiss: () -> Unit,
     onOpenInBrowser: () -> Unit,
     onOpenInWebView: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = Uri.parse(preview.url).host.orEmpty(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        title = url?.let {
+            {
+                Text(
+                    text = Uri.parse(it).host.orEmpty(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = preview.url,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                url?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 TextButton(onClick = onOpenInBrowser, modifier = Modifier.fillMaxWidth()) {
                     Text("使用外部瀏覽器開啟")
                 }
