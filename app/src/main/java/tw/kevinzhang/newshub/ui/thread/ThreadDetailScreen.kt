@@ -68,6 +68,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -428,7 +430,7 @@ fun ThreadDetailScreen(
                             .widthIn(max = 840.dp)
                             .align(Alignment.TopCenter),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(PostSpacing),
                     ) {
                         if (loadError != null && thread != null) {
                             item(key = "refresh-error") {
@@ -441,7 +443,7 @@ fun ThreadDetailScreen(
                                 post = post,
                                 actualDepth = threadedPost.actualDepth,
                                 visualDepth = threadedPost.visualDepth,
-                                continuingGuides = threadedPost.continuingGuides,
+                                nextVisualDepth = threadedPost.nextVisualDepth,
                                 isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id,
                                 isRead = post.id in readPostIds,
                                 isHighlighted = post.id == highlightedPostId,
@@ -700,7 +702,7 @@ private fun ExtPostCard(
     modifier: Modifier = Modifier,
     actualDepth: Int,
     visualDepth: Int,
-    continuingGuides: List<Boolean>,
+    nextVisualDepth: Int,
     isOriginalPost: Boolean,
     isRead: Boolean,
     isHighlighted: Boolean,
@@ -726,7 +728,7 @@ private fun ExtPostCard(
     PostBlock(
         modifier = modifier,
         visualDepth = visualDepth,
-        continuingGuides = continuingGuides,
+        nextVisualDepth = nextVisualDepth,
         showGuides = !isOriginalPost,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -735,6 +737,7 @@ private fun ExtPostCard(
                 isOriginalPost = isOriginalPost,
                 isRead = isRead,
                 actualDepth = actualDepth,
+                flat = !isOriginalPost,
                 highlightAlpha = highlightAlpha.value,
                 alwaysUseRawImage = alwaysUseRawImage,
                 onShowReplies = onShowReplies,
@@ -897,47 +900,68 @@ private fun CommentForestBranch(
  * Leaves a compact, always-visible branch gutter outside of the post surface. The content stays
  * readable at deep nesting levels, while the retained actual depth is shown by [PostCard].
  */
+private val PostSpacing = 10.dp
+private val ReplyIndent = 24.dp
+
+/** A reply's guide sits just inside its start edge, left of its indented descendants. */
+private val ReplyGuideInset = 6.dp
+
+/**
+ * Lays out a reply in the Reddit style: below each reply that has replies, one straight guide
+ * runs beside all of its descendants, and top-level replies are separated by a divider.
+ */
 @Composable
 private fun PostBlock(
     visualDepth: Int,
-    continuingGuides: List<Boolean>,
+    nextVisualDepth: Int,
     showGuides: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val gutter = 20.dp
-    val outline = MaterialTheme.colorScheme.outlineVariant
-    val currentBranch = MaterialTheme.colorScheme.primary.copy(alpha = 0.68f)
+    val guideColor = MaterialTheme.colorScheme.outlineVariant
+    val indentLevels = (visualDepth - 1).coerceAtLeast(0)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
                 if (!showGuides || visualDepth == 0) return@drawBehind
 
-                val gutterPx = gutter.toPx()
-                val elbowY = 22.dp.toPx().coerceAtMost(size.height)
-                repeat(visualDepth) { level ->
-                    val isCurrent = level == visualDepth - 1
-                    val continues = continuingGuides.getOrElse(level) { true }
-                    if (!isCurrent && !continues) return@repeat
-                    val guideX = gutterPx * (level + 0.5f)
+                val strokeWidth = 2.dp.toPx()
+                val spacingPx = PostSpacing.toPx()
+                fun guideX(depth: Int) = ReplyIndent.toPx() * (depth - 1) + ReplyGuideInset.toPx()
+                // A guide crosses the list spacing only while the next post stays in its subtree.
+                fun guideEnd(depth: Int) =
+                    if (nextVisualDepth > depth) size.height + spacingPx else size.height
+
+                for (ancestorDepth in 1 until visualDepth) {
                     drawLine(
-                        color = if (isCurrent) currentBranch else outline,
-                        start = Offset(guideX, 0f),
-                        end = Offset(guideX, if (continues) size.height else elbowY),
-                        strokeWidth = if (isCurrent) 2.dp.toPx() else 1.dp.toPx(),
+                        color = guideColor,
+                        start = Offset(guideX(ancestorDepth), 0f),
+                        end = Offset(guideX(ancestorDepth), guideEnd(ancestorDepth)),
+                        strokeWidth = strokeWidth,
                     )
                 }
-                val currentGuideX = gutterPx * (visualDepth - 0.5f)
-                drawLine(
-                    color = currentBranch,
-                    start = Offset(currentGuideX, elbowY),
-                    end = Offset(gutterPx * visualDepth, elbowY),
-                    strokeWidth = 2.dp.toPx(),
-                )
+                // The reply's own guide starts after its content, in the gap above its first child.
+                if (nextVisualDepth > visualDepth) {
+                    drawLine(
+                        color = guideColor,
+                        start = Offset(guideX(visualDepth), size.height),
+                        end = Offset(guideX(visualDepth), size.height + spacingPx),
+                        strokeWidth = strokeWidth,
+                    )
+                }
+                if (visualDepth == 1) {
+                    val dividerY = -spacingPx / 2
+                    drawLine(
+                        color = guideColor,
+                        start = Offset(0f, dividerY),
+                        end = Offset(size.width, dividerY),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
             },
     ) {
-        Box(modifier = Modifier.padding(start = gutter * visualDepth)) {
+        Box(modifier = Modifier.padding(start = ReplyIndent * indentLevels)) {
             content()
         }
     }
@@ -950,6 +974,8 @@ internal fun PostCard(
     isOriginalPost: Boolean = false,
     isRead: Boolean = true,
     actualDepth: Int = 0,
+    /** Replies are drawn without a card so the guides read as one tree, as on Reddit. */
+    flat: Boolean = false,
     highlightAlpha: Float,
     alwaysUseRawImage: Boolean,
     onShowReplies: () -> Unit,
@@ -970,19 +996,19 @@ internal fun PostCard(
         modifier = modifier
             .fillMaxWidth()
             .semantics { stateDescription = postState },
-        shape = MaterialTheme.shapes.large,
-        color = if (isOriginalPost) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
+        shape = if (flat) RectangleShape else MaterialTheme.shapes.large,
+        color = when {
+            flat -> Color.Transparent
+            isOriginalPost -> MaterialTheme.colorScheme.surfaceContainerHigh
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
         },
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = if (flat) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Box {
-        if (isOriginalPost || !isRead) {
+        if (!flat && (isOriginalPost || !isRead)) {
             Box(modifier = Modifier.matchParentSize()) {
                 Box(
                     modifier = Modifier
@@ -993,7 +1019,11 @@ internal fun PostCard(
             }
         }
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = if (flat) {
+                Modifier.padding(vertical = 8.dp)
+            } else {
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            },
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -1044,22 +1074,6 @@ internal fun PostCard(
                     if (!isRead) {
                         PostStatusBadge("未讀", showDot = true)
                     }
-                    if (!isOriginalPost && actualDepth > 3) {
-                        PostStatusBadge("${actualDepth}+")
-                    } else if (!isOriginalPost && actualDepth > 0) {
-                        PostStatusBadge("第${actualDepth}層")
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
                     post.replyCount?.let {
                         TextButton(
                             onClick = onShowReplies,
