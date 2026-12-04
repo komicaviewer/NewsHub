@@ -10,6 +10,11 @@ internal data class ThreadedPost(
     /** The depth used by the layout. Keeping it capped prevents a narrow unreadable column. */
     val visualDepth: Int,
     val parentId: String?,
+    /**
+     * One flag per visual guide level: whether that guide continues below this post. A false flag
+     * on the post's own level makes its connector an L; on an ancestor level it hides the guide.
+     */
+    val continuingGuides: List<Boolean> = emptyList(),
 )
 
 /**
@@ -53,7 +58,19 @@ internal fun List<Post>.asThreadedPosts(maxDepth: Int = 3): List<ThreadedPost> {
     filter { parentByPostId[it.id] == null }.forEach { root -> append(root, 0) }
     // Cycles have no root. Append any remaining posts in source order instead of dropping them.
     forEach { post -> append(post, 0) }
-    return result
+    return result.withContinuingGuides()
+}
+
+/** Walks backwards so each level knows whether a later sibling appears before the branch closes. */
+private fun List<ThreadedPost>.withContinuingGuides(): List<ThreadedPost> {
+    val pending = BooleanArray(size = (maxOfOrNull(ThreadedPost::visualDepth) ?: 0) + 1)
+    return asReversed().map { item ->
+        val depth = item.visualDepth
+        val guides = List(depth) { level -> pending[level] }
+        for (level in depth until pending.size) pending[level] = false
+        if (depth > 0) pending[depth - 1] = true
+        item.copy(continuingGuides = guides)
+    }.asReversed()
 }
 
 internal fun visibleFraction(

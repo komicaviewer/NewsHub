@@ -46,6 +46,32 @@ class ReplyThreadingTest {
     }
 
     @Test
+    fun `guides stop at the last sibling of each level`() {
+        val posts = listOf(
+            post("op"),
+            post("a", "op"),
+            post("a1", "a"),
+            post("a2", "a"),
+            post("b", "op"),
+            post("b1", "b"),
+        )
+
+        val result = posts.asThreadedPosts(maxDepth = 3)
+
+        assertEquals(
+            listOf(
+                emptyList(),
+                listOf(true),
+                listOf(true, true),
+                listOf(true, false),
+                listOf(false),
+                listOf(false, false),
+            ),
+            result.map(ThreadedPost::continuingGuides),
+        )
+    }
+
+    @Test
     fun `missing targets and cycles never hide posts`() {
         val posts = listOf(
             post("missing", "not-in-thread"),

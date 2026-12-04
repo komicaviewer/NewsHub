@@ -75,7 +75,7 @@ fun ReadingPreferencesScreen(
                 onClick = { viewModel.setReplyDisplayMode(ReplyDisplayMode.CONTEXTUAL) },
             )
             PreferenceRadioItem(
-                title = "遞迴縮排",
+                title = "FB留言風格",
                 description = "依回覆關係分層顯示，最多縮排三級。",
                 selected = preferences.replyDisplayMode == ReplyDisplayMode.NESTED,
                 onClick = { viewModel.setReplyDisplayMode(ReplyDisplayMode.NESTED) },

@@ -345,7 +345,7 @@ fun ThreadDetailScreen(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("遞迴縮排") },
+                                    text = { Text("FB留言風格") },
                                     leadingIcon = {
                                         if (replyDisplayMode == ReplyDisplayMode.NESTED) {
                                             Icon(Icons.Default.Check, contentDescription = null)
@@ -418,6 +418,7 @@ fun ThreadDetailScreen(
                                 post = post,
                                 actualDepth = threadedPost.actualDepth,
                                 visualDepth = threadedPost.visualDepth,
+                                continuingGuides = threadedPost.continuingGuides,
                                 isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id,
                                 isRead = post.id in readPostIds,
                                 isHighlighted = post.id == highlightedPostId,
@@ -676,6 +677,7 @@ private fun ExtPostCard(
     modifier: Modifier = Modifier,
     actualDepth: Int,
     visualDepth: Int,
+    continuingGuides: List<Boolean>,
     isOriginalPost: Boolean,
     isRead: Boolean,
     isHighlighted: Boolean,
@@ -701,6 +703,7 @@ private fun ExtPostCard(
     PostBlock(
         modifier = modifier,
         visualDepth = visualDepth,
+        continuingGuides = continuingGuides,
         showGuides = !isOriginalPost,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -874,6 +877,7 @@ private fun CommentForestBranch(
 @Composable
 private fun PostBlock(
     visualDepth: Int,
+    continuingGuides: List<Boolean>,
     showGuides: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -890,12 +894,15 @@ private fun PostBlock(
                 val gutterPx = gutter.toPx()
                 val elbowY = 22.dp.toPx().coerceAtMost(size.height)
                 repeat(visualDepth) { level ->
+                    val isCurrent = level == visualDepth - 1
+                    val continues = continuingGuides.getOrElse(level) { true }
+                    if (!isCurrent && !continues) return@repeat
                     val guideX = gutterPx * (level + 0.5f)
                     drawLine(
-                        color = if (level == visualDepth - 1) currentBranch else outline,
+                        color = if (isCurrent) currentBranch else outline,
                         start = Offset(guideX, 0f),
-                        end = Offset(guideX, size.height),
-                        strokeWidth = if (level == visualDepth - 1) 2.dp.toPx() else 1.dp.toPx(),
+                        end = Offset(guideX, if (continues) size.height else elbowY),
+                        strokeWidth = if (isCurrent) 2.dp.toPx() else 1.dp.toPx(),
                     )
                 }
                 val currentGuideX = gutterPx * (visualDepth - 0.5f)
