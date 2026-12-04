@@ -69,7 +69,7 @@ import tw.kevinzhang.extension_loader.RepositoryTrustDomainState
 import tw.kevinzhang.newshub.ui.component.TitleMediumText
 import tw.kevinzhang.newshub.ui.component.appClickable
 import tw.kevinzhang.newshub.ui.component.openExternalLink
-import tw.kevinzhang.newshub.ui.component.resourceModelOrNull
+import tw.kevinzhang.newshub.ui.component.mediaUrlOrNull
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -92,12 +92,8 @@ fun BoardsScreen(
     val openBoardWebsite: (Source, Board) -> Unit = { source, board ->
         coroutineScope.launch {
             try {
-                val handle = source.getBoardWebUrl(board)
-                val opened = handle != null && openExternalLink(
-                    handle,
-                    viewModel.resourceProvider::consumeExternalLink,
-                    uriHandler::openUri,
-                )
+                val url = source.getBoardWebUrl(board)
+                val opened = url != null && openExternalLink(url, uriHandler::openUri)
                 if (!opened) snackbarHostState.showSnackbar(EXTERNAL_LINK_REJECTED_MESSAGE)
             } catch (error: CancellationException) {
                 throw error
@@ -250,12 +246,8 @@ fun BoardGroupDetailScreen(
     val openBoardWebsite: (Source, Board) -> Unit = { source, board ->
         coroutineScope.launch {
             try {
-                val handle = source.getBoardWebUrl(board)
-                val opened = handle != null && openExternalLink(
-                    handle,
-                    viewModel.resourceProvider::consumeExternalLink,
-                    uriHandler::openUri,
-                )
+                val url = source.getBoardWebUrl(board)
+                val opened = url != null && openExternalLink(url, uriHandler::openUri)
                 if (!opened) snackbarHostState.showSnackbar(EXTERNAL_LINK_REJECTED_MESSAGE)
             } catch (error: CancellationException) {
                 throw error
@@ -408,7 +400,7 @@ private fun SourceHeader(
             ) {
                 if (source.iconUrl != null) {
                     AsyncImage(
-                        model = resourceModelOrNull(source.iconUrl),
+                        model = mediaUrlOrNull(source.iconUrl),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                     )

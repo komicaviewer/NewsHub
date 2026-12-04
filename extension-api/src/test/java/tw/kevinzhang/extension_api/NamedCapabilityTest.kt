@@ -1,7 +1,6 @@
 package tw.kevinzhang.extension_api
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -303,22 +302,6 @@ class NamedCapabilityTest {
         assertInvalid { proof.copy(nonce = 2_000_001) }
         assertInvalid { proof.copy(timestamp = "now") }
         assertInvalid { proof.copy(challenge = "not-hex") }
-    }
-
-    @Test
-    fun `external link handles reject naked and stale-looking models`() {
-        val handle = ExternalLinkHandle(
-            sourceSession = "0123456789abcdef",
-            generation = 4,
-            token = "abcdefghijklmnopqrstuvwxyzABCDEF",
-        )
-        assertEquals(handle, ExternalLinkHandle.parse(handle.asModel()))
-        assertNull(ExternalLinkHandle.parse("https://example.com"))
-        assertNull(
-            ExternalLinkHandle.parse(
-                "newshub-link://0123456789abcdef/0/abcdefghijklmnopqrstuvwxyzABCDEF",
-            ),
-        )
     }
 
     private fun assertInvalid(block: () -> Unit) {

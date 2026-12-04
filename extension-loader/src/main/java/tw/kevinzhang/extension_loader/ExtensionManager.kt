@@ -26,7 +26,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import tw.kevinzhang.extension_api.ExtensionProtocol
 import tw.kevinzhang.extension_api.HostBrokerProvider
-import tw.kevinzhang.extension_api.HostResourceProvider
 import tw.kevinzhang.extension_api.SourceIdentity
 import java.io.File
 import java.security.MessageDigest
@@ -48,7 +47,6 @@ data class QuarantinedExtension(
 class ExtensionManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val brokerProvider: HostBrokerProvider,
-    private val resourceProvider: HostResourceProvider,
     private val trustPolicyProvider: ExtensionTrustPolicyProvider,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -113,7 +111,7 @@ class ExtensionManager @Inject constructor(
         if (!refreshCompletion.isCurrent(generation)) return@withLock
         synchronized(activeConnections) {
             // Revoke every Host capability before the explicit Service unbind.
-            activeIdentities.forEach(resourceProvider::revoke)
+            activeIdentities.forEach(brokerProvider::revoke)
             activeIdentities.clear()
             activeConnections.forEach(RemoteSourceConnection::close)
             activeConnections.clear()
@@ -122,7 +120,7 @@ class ExtensionManager @Inject constructor(
         _installedExtensions.value = emptyList()
         val scan = scanInstalledExtensions()
         if (!refreshCompletion.isCurrent(generation)) {
-            scan.identities.forEach(resourceProvider::revoke)
+            scan.identities.forEach(brokerProvider::revoke)
             scan.connections.forEach(RemoteSourceConnection::close)
             return@withLock
         }
@@ -249,7 +247,7 @@ class ExtensionManager @Inject constructor(
                         repositoryDomainId = candidate.signingPolicy.repositoryDomainId,
                     )
                     val connection = RemoteSourceConnection(context, candidate.descriptor) {
-                        resourceProvider.revoke(identity)
+                        brokerProvider.revoke(identity)
                     }
                     if (!connection.bind()) {
                         bindFailure = "Explicit bind failed"
@@ -269,21 +267,20 @@ class ExtensionManager @Inject constructor(
                     }
                     if (unchangedAfterBind.isFailure) {
                         connection.close()
-                        resourceProvider.revoke(identity)
+                        brokerProvider.revoke(identity)
                         bindFailure = unchangedAfterBind.exceptionOrNull()?.message.orEmpty()
                         break
                     }
-                    val broker = brokerProvider.brokerFor(identity, candidate.policy)
+                    val broker = brokerProvider.brokerFor(identity)
                     val runtimeDescriptor = runCatching {
                         validateSourceRuntimeDescriptor(
                             connection.runtimeDescriptor(broker),
                             candidate.descriptor,
-                            candidate.policy,
                         )
                     }
                     if (runtimeDescriptor.isFailure) {
                         connection.close()
-                        resourceProvider.revoke(identity)
+                        brokerProvider.revoke(identity)
                         bindFailure = runtimeDescriptor.exceptionOrNull()?.message.orEmpty()
                         break
                     }
@@ -299,7 +296,7 @@ class ExtensionManager @Inject constructor(
                 if (bindFailure != null || bound.size != packageCandidates.size) {
                     bound.forEach { item ->
                         item.connection.close()
-                        resourceProvider.revoke(item.identity)
+                        brokerProvider.revoke(item.identity)
                     }
                     val reason = bindFailure ?: "Package bind did not complete"
                     packageCandidates.forEach { candidate ->
@@ -322,20 +319,16 @@ class ExtensionManager @Inject constructor(
                                     candidate.descriptor,
                                     item.runtimeDescriptor,
                                     item.identity,
-                                    candidate.policy,
                                     item.connection,
                                     item.broker,
-                                    resourceProvider,
                                 )
                             } else {
                                 RemoteAuthenticatedSource(
                                     candidate.descriptor,
                                     item.runtimeDescriptor,
                                     item.identity,
-                                    candidate.policy,
                                     item.connection,
                                     item.broker,
-                                    resourceProvider,
                                 )
                             }
                         } else {
@@ -343,10 +336,8 @@ class ExtensionManager @Inject constructor(
                                 candidate.descriptor,
                                 item.runtimeDescriptor,
                                 item.identity,
-                                candidate.policy,
                                 item.connection,
                                 item.broker,
-                                resourceProvider,
                             )
                         }
                         packageName to LoadedSource(source, candidate)

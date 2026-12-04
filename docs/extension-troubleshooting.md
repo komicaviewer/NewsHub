@@ -43,21 +43,17 @@ The publisher derives the hash from the full v2 policy. Arrays preserve their or
 
 ## A broker request is denied
 
-Compare the exact request with `request.rules`:
+The broker checks transport safety, not a host list:
 
-- Host after Internationalized Domain Names (IDN) conversion
-- Method, limited to `GET` or `HEAD`
-- Path prefix
-- `credentialed` value
 - `source_read` operation name
-
-Add only the required host and path. Do not use a wildcard or `/` when a stable narrower prefix exists.
+- Method, limited to `GET` or `HEAD`, with no body
+- HTTPS on port 443, without user info or an Internet Protocol (IP) literal
+- A host whose DNS answers are all globally routable
+- No `Cookie`, `Authorization`, `Host`, or other Host-owned header
 
 ## Images or external links do not open
 
-Add image hosts to `resource.exactHosts` and the `resource_read` capability. Add browser destinations to `external.exactHosts` and the `external_link` capability.
-
-Returning a URL does not bypass these scopes. NewsHub converts authorized values to session-bound handles and rejects unscoped destinations.
+NewsHub loads image and video URLs directly and opens only `http` or `https` links. Image and video requests carry no Source cookies, so an endpoint that requires the login session cannot be displayed.
 
 ## Login opens but the session remains signed out
 
