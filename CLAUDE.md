@@ -40,7 +40,7 @@ NewsHub/
 1. APK extension sources from `ExtensionManager.installedExtensions`
 
 ### ExtensionManager (`extension-loader`)
-Singleton. Queries the explicit `tw.kevinzhang.newshub.extension.SERVICE` contract, verifies the official package, signer history, Service flags, permission, and Source metadata, then binds by explicit `ComponentName`. Extension code never loads into the Host process.
+Singleton. Queries the explicit `tw.kevinzhang.newshub.extension.SERVICE` contract, verifies Service flags, bind permission, Source metadata, and generic package/signer sanity (no split APKs, no requested Android permissions, exactly one current signer), then binds by explicit `ComponentName`. Any installed APK that satisfies this contract loads, including sideloaded ones; signed repository metadata is not consulted. `SourceIdentity` uses the builtin repository domain and the oldest certificate in the signing history. Extension code never loads into the Host process.
 
 ### ExtensionReceiver (`app`)
 `@AndroidEntryPoint` BroadcastReceiver at `tw.kevinzhang.newshub.extension.ExtensionReceiver`. Listens for `PACKAGE_ADDED/REPLACED/REMOVED`, filters to NewsHub extensions, calls `ExtensionManager.notifyPackageChanged/Removed`.
@@ -107,7 +107,7 @@ protocol, and Host network-policy hash.
 | `CollectionModule`  | Collection/history/saved repositories, `SourceIdentityRepository`, Room DB (version 8) |
 | `AppModule`         | `authDataStore`, `@Named("repoDataStore")`, `ImageLoader`, `ApplicationScope`                  |
 | `RepoModule`        | `RepoRepository`                                                                               |
-| `ExtensionTrustModule` | Verified repository trust snapshot → loader trust provider                                 |
+| `ExtensionTrustModule` | No-op `VerifiedRepositoryTrustConsumer`; the loader ignores repository trust snapshots     |
 | `NetworkModule`     | Host-only broker `OkHttpClient`; never passed to extension code                                |
 
 ---
@@ -168,7 +168,7 @@ step. TUF role keys are separate from Android APK signing keys.
 | Table | Entity | Purpose |
 |-------|--------|---------|
 | `collections` | `CollectionEntity` | User-created named collections |
-| `source_identities` | `SourceIdentityEntity` | Package + stable signing-lineage anchor + local Source ID |
+| `source_identities` | `SourceIdentityEntity` | Package + oldest signing certificate + local Source ID |
 | `board_subscriptions` | `BoardSubscriptionEntity` | Boards subscribed per collection and Source identity |
 | `reading_history` | `ReadingHistoryEntity` | Thread read history keyed by Source identity + thread |
 | `saved_posts` | `SavedPostEntity` | Bookmarked threads with contained opaque asset references |

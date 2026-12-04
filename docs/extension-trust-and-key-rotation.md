@@ -60,6 +60,6 @@ Increase the affected metadata version before publishing. A signature from an un
 
 If remaining old root keys cannot meet the current threshold, you cannot perform an in-domain root rotation. Publish a new repository trust domain and require explicit user trust.
 
-If a targets key is compromised but root authority remains intact, rotate the targets role in a new root. Then publish higher targets, snapshot, and timestamp versions. Remove unauthorized APKs and previous artifacts from signed targets.
+If a targets key is compromised but root authority remains intact, rotate the targets role in a new root. Then publish higher targets, snapshot, and timestamp versions. Remove unauthorized APKs and previous artifacts from signed targets. Signed targets govern only marketplace downloads: NewsHub does not quarantine an already installed APK because targets changed, so ask users to uninstall a compromised APK.
 
 Never lower a threshold to work around missing keys. Never replace metadata bytes without increasing the signed version.
