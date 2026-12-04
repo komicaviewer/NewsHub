@@ -2,10 +2,8 @@ package tw.kevinzhang.newshub.extension
 
 import android.content.Context
 import android.content.pm.PackageManager
-import androidx.core.content.pm.PackageInfoCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -14,21 +12,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import tw.kevinzhang.extension_api.NamedHostCapabilities
 import tw.kevinzhang.extension_api.AuthSpec
 import tw.kevinzhang.extension_api.AuthenticatedSource
-import tw.kevinzhang.extension_api.ExtensionProtocol
+import tw.kevinzhang.extension_api.BUILTIN_REPOSITORY_DOMAIN_ID
+import tw.kevinzhang.extension_api.NamedHostCapabilities
 import tw.kevinzhang.extension_api.NetworkOperationPolicy
 import tw.kevinzhang.extension_api.NetworkOperations
 import tw.kevinzhang.extension_api.NetworkRequestRule
 import tw.kevinzhang.extension_api.SourceNetworkPolicy
 import tw.kevinzhang.extension_api.WebLoginUserAgentProvider
 import tw.kevinzhang.extension_api.sha256
-import tw.kevinzhang.extension_loader.AcceptedExtensionArtifact
-import tw.kevinzhang.extension_loader.ExpectedSourceService
-import tw.kevinzhang.extension_loader.ExtensionSigningPolicy
-import tw.kevinzhang.extension_loader.VerifiedExtensionTrustSnapshot
-import java.io.File
 import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
@@ -60,68 +53,11 @@ class ExtensionIsolationE2ETest {
     }
 
     @Test
-    fun liveHealthFixturePinsTheActuallyInstalledSingleSigner() {
+    fun installedServicesBindAndExecuteWithoutRepositoryMetadata() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val packageName = "tw.kevinzhang.newshub.extension.hackernews"
-        @Suppress("DEPRECATION")
-        val packageInfo = context.packageManager.getPackageInfo(
-            packageName,
-            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SERVICES or PackageManager.GET_META_DATA,
-        )
-        val actualSigner = installedSignerSha256(packageInfo)
-        val policy = snapshot(
-            context,
-            targetsVersion = 1,
-            validPins = true,
-            validContent = true,
-            sourceIds = setOf("tw.kevinzhang.newshub.extension.hackernews"),
-            pinInstalledSigner = true,
-        ).policies.single()
-
-        assertEquals(setOf(actualSigner), policy.approvedCurrentSignersSha256)
-        assertEquals(setOf(actualSigner), policy.lineageAnchorsSha256)
-    }
-
-    @Test
-    fun wrongSignersAreQuarantinedThenThresholdTrustedServicesBindAndExecute() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val allowDisposableTestSigner =
-            InstrumentationRegistry.getArguments().getString(ALLOW_DISPOSABLE_TEST_SIGNER) == "true"
         val entryPoint = EntryPointAccessors.fromApplication(
             context,
             ExtensionManagementEntryPoint::class.java,
-        )
-        entryPoint.trustProvider().clear()
-
-        entryPoint.trustProvider().installVerifiedSnapshot(
-            snapshot(context, targetsVersion = 1, validPins = false, validContent = true),
-        )
-        entryPoint.manager().refreshAllExtensionsAndAwait()
-        withTimeout(15_000) {
-            while (entryPoint.manager().quarantinedExtensions.value.size < SOURCE_POLICIES.size) delay(50)
-        }
-        assertTrue(entryPoint.manager().installedExtensions.value.isEmpty())
-
-        entryPoint.trustProvider().installVerifiedSnapshot(
-            snapshot(context, targetsVersion = 2, validPins = true, validContent = false),
-        )
-        entryPoint.manager().refreshAllExtensionsAndAwait()
-        withTimeout(15_000) {
-            while (entryPoint.manager().quarantinedExtensions.value.size < SOURCE_POLICIES.size) delay(50)
-        }
-        assertTrue(entryPoint.manager().installedExtensions.value.isEmpty())
-        assertEquals(SOURCE_POLICIES.size, entryPoint.manager().quarantinedExtensions.value.size)
-
-        entryPoint.trustProvider().installVerifiedSnapshot(
-            snapshot(
-                context,
-                targetsVersion = 3,
-                validPins = true,
-                validContent = true,
-                // Local disposable emulators build protocol-v2 APKs with the Android debug key.
-                // Production/default runs keep the reviewed signer pins below.
-                pinInstalledSigner = allowDisposableTestSigner,
-            ),
         )
         entryPoint.manager().refreshAllExtensionsAndAwait()
         withTimeout(20_000) {
@@ -159,55 +95,30 @@ class ExtensionIsolationE2ETest {
         val eyny = authenticated.single { it.id == "tw.kevinzhang.eyny" }
         assertTrue((eyny as WebLoginUserAgentProvider).webLoginUserAgent.isNotBlank())
 
+        // Identity keys (session storage, Room source_identities) must stay on the builtin domain
+        // and the single installed signer so existing user data keeps resolving.
+        val hackerNews = entryPoint.loader().getSource("tw.kevinzhang.newshub.extension.hackernews")
+            ?: error("Hacker News Source was not loaded")
+        @Suppress("DEPRECATION")
+        val hackerNewsInfo = context.packageManager.getPackageInfo(
+            "tw.kevinzhang.newshub.extension.hackernews",
+            PackageManager.GET_SIGNING_CERTIFICATES,
+        )
+        val identity = requireNotNull(hackerNews.sourceIdentity)
+        assertEquals(BUILTIN_REPOSITORY_DOMAIN_ID, identity.repositoryDomainId)
+        assertEquals(installedSignerSha256(hackerNewsInfo), identity.signerSha256)
+
         // Sora categories are in-memory constants. A successful response proves the explicit
         // Binder/PFD protocol executed extension code without relying on external network state.
         val sora = entryPoint.loader().getSource("tw.kevinzhang.komica.sora")
-            ?: error("Trusted Sora Source was not loaded")
+            ?: error("Sora Source was not loaded")
         val categories = withTimeout(10_000) { sora.getBoardCategories() }
         assertTrue(categories.isNotEmpty())
         assertEquals("tw.kevinzhang.newshub.extension.komica", sora.sourceIdentity?.packageName)
-
-        // A newly published target may explicitly keep the exact installed artifact usable while
-        // Android waits for user-confirmed installation of the update.
-        entryPoint.trustProvider().installVerifiedSnapshot(
-            snapshot(
-                context,
-                targetsVersion = 4,
-                validPins = true,
-                validContent = true,
-                pinInstalledSigner = allowDisposableTestSigner,
-                expectedVersionDelta = 1,
-                acceptInstalledArtifact = true,
-            ),
-        )
-        entryPoint.manager().refreshAllExtensionsAndAwait()
-        withTimeout(20_000) {
-            while (entryPoint.loader().sourcesFlow.value.size != SOURCE_POLICIES.size) delay(50)
-        }
-        assertTrue(entryPoint.manager().quarantinedExtensions.value.isEmpty())
-
-        // Omitting that exact compatibility triple in the next signed targets version is an
-        // immediate revocation, not an implicit grace period from locally cached metadata.
-        entryPoint.trustProvider().installVerifiedSnapshot(
-            snapshot(
-                context,
-                targetsVersion = 5,
-                validPins = true,
-                validContent = true,
-                pinInstalledSigner = allowDisposableTestSigner,
-                expectedVersionDelta = 1,
-            ),
-        )
-        entryPoint.manager().refreshAllExtensionsAndAwait()
-        withTimeout(15_000) {
-            while (entryPoint.manager().quarantinedExtensions.value.size < SOURCE_POLICIES.size) delay(50)
-        }
-        assertTrue(entryPoint.manager().installedExtensions.value.isEmpty())
-        assertEquals(SOURCE_POLICIES.size, entryPoint.manager().quarantinedExtensions.value.size)
     }
 
     @Test
-    fun partialHealthSelectionExpandsOnlyToItsTrustedPackageSources() {
+    fun partialHealthSelectionExpandsOnlyToItsPackageSources() {
         listOf("komica" to 5, "komica2" to 3).forEach { (bundle, count) ->
             val requested = setOf("tw.kevinzhang.$bundle.twocat")
             val expanded = completePackageSourceIds(requested)
@@ -230,91 +141,6 @@ class ExtensionIsolationE2ETest {
         }
         val packages = selected.mapTo(linkedSetOf()) { it.packageName }
         return SOURCE_POLICIES.filter { it.packageName in packages }.mapTo(linkedSetOf()) { it.sourceId }
-    }
-
-    @Suppress("DEPRECATION")
-    internal fun snapshot(
-        context: Context,
-        targetsVersion: Long,
-        validPins: Boolean,
-        validContent: Boolean,
-        sourceIds: Set<String> = SOURCE_POLICIES.mapTo(linkedSetOf()) { it.sourceId },
-        pinInstalledSigner: Boolean = false,
-        expectedVersionDelta: Long = 0,
-        acceptInstalledArtifact: Boolean = false,
-        includeCompletePackages: Boolean = false,
-    ): VerifiedExtensionTrustSnapshot {
-        val trustedSourceIds = if (includeCompletePackages) completePackageSourceIds(sourceIds) else sourceIds
-        val selectedPolicies = SOURCE_POLICIES.filter { it.sourceId in trustedSourceIds }
-        require(selectedPolicies.mapTo(linkedSetOf()) { it.sourceId } == trustedSourceIds) {
-            "Unknown Source requested by health profile"
-        }
-        val packagePolicies = selectedPolicies.groupBy { it.packageName }.map { (packageName, sources) ->
-            val packageInfo = context.packageManager.getPackageInfo(
-                packageName,
-                PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SERVICES or
-                    PackageManager.GET_META_DATA,
-            )
-            val baseApk = File(requireNotNull(packageInfo.applicationInfo).sourceDir)
-            val packageServices = requireNotNull(packageInfo.services)
-            val installedSigner = installedSignerSha256(packageInfo)
-            val installedVersion = PackageInfoCompat.getLongVersionCode(packageInfo)
-            val installedSha256 = baseApk.sha256()
-            val pin = if (validPins) {
-                if (pinInstalledSigner) installedSigner else SIGNER_PINS.getValue(packageName)
-            } else {
-                "0".repeat(64)
-            }
-            ExtensionSigningPolicy(
-                packageName = packageName,
-                expectedVersionCode = installedVersion + expectedVersionDelta,
-                targetLength = baseApk.length(),
-                targetSha256 = when {
-                    !validContent -> "0".repeat(64)
-                    expectedVersionDelta == 0L -> installedSha256
-                    else -> "1".repeat(64)
-                },
-                acceptedArtifacts = if (acceptInstalledArtifact) {
-                    listOf(AcceptedExtensionArtifact(installedVersion, baseApk.length(), installedSha256))
-                } else {
-                    emptyList()
-                },
-                lineageAnchorsSha256 = setOf(pin),
-                approvedCurrentSignersSha256 = setOf(pin),
-                sources = sources.associate { source ->
-                    val service = packageServices.single { service ->
-                        service.metaData?.getString(ExtensionProtocol.META_SOURCE_ID) == source.sourceId
-                    }
-                    val metadata = requireNotNull(service.metaData)
-                    source.sourceId to ExpectedSourceService(
-                        serviceClassName = service.name,
-                        name = requireNotNull(metadata.getString(ExtensionProtocol.META_SOURCE_NAME)),
-                        lang = requireNotNull(metadata.getString(ExtensionProtocol.META_SOURCE_LANG)),
-                        baseUrl = requireNotNull(metadata.getString(ExtensionProtocol.META_SOURCE_BASE_URL)),
-                        protocol = metadata.getInt(ExtensionProtocol.META_PROTOCOL),
-                        policyHash = source.policy.sha256(),
-                        networkPolicy = source.policy,
-                    )
-                },
-            )
-        }
-        return VerifiedExtensionTrustSnapshot(
-            rootVersion = 1,
-            targetsVersion = targetsVersion,
-            expiresAtEpochMillis = 1_900_000_000_000L,
-            policies = packagePolicies,
-        )
-    }
-
-    private fun File.sha256(): String = inputStream().buffered().use { input ->
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            digest.update(buffer, 0, read)
-        }
-        digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     internal fun installedSignerSha256(packageInfo: android.content.pm.PackageInfo): String {
@@ -552,17 +378,6 @@ class ExtensionIsolationE2ETest {
                 ),
             ),
         )
-
-        private const val PRODUCTION_EXTENSION_SIGNER_SHA256 =
-            "3df4717435423d5ba7adfed43a22a6e18bbeadc8d509d0bea94d82c7b0f2998d"
-        private const val ALLOW_DISPOSABLE_TEST_SIGNER = "newshub.allowDisposableTestSigner"
-
-        // The published distribution currently maintains upgrade compatibility through one
-        // production signer. Keep this as an explicit pin: the live fixture must never infer
-        // trust from whichever APK happens to be installed on the test device.
-        val SIGNER_PINS = SOURCE_POLICIES.associate { policy ->
-            policy.packageName to PRODUCTION_EXTENSION_SIGNER_SHA256
-        }
 
         val PUBLISHED_POLICY_HASHES = mapOf(
             "tw.kevinzhang.eyny" to "50b0cfb205cbd9e658e176a91e5ba92ea4abd97a088427e5d1db0f1300efdf51",

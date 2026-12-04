@@ -29,7 +29,7 @@ The old application marker, class-name metadata, JSON registry asset, `QUERY_ALL
 
 ## Source service manifest contract
 
-Each service declares the fixed discovery action and five metadata values. These values must match the signed repository target.
+Each service declares the fixed discovery action and five metadata values.
 
 ```xml
 <service
@@ -91,7 +91,7 @@ If `supportsCommentPagination` is `true`, return comments through `getComments`.
 
 ## Repository authorization contract
 
-The repository signs every APK identity and Source policy. NewsHub verifies these values before installation and binding:
+The repository signs every APK identity and Source policy. The marketplace verifies these values before installation:
 
 - Target path, byte length, and SHA-256 digest
 - Package name, `versionCode`, and `versionName`
@@ -102,7 +102,7 @@ The repository signs every APK identity and Source policy. NewsHub verifies thes
 
 `acceptedArtifacts` contains at most two previous APKs. Each entry has exactly `versionCode`, `length`, and `sha256`. The version must be lower than the current target version. Omitting an old artifact revokes it immediately.
 
-NewsHub quarantines duplicate Source ownership, signer drift, same-version replacement, rollback, expired metadata, and contract drift.
+Binding does not consult signed metadata. NewsHub loads any installed APK, including a sideloaded one, that satisfies the APK, service, and runtime contracts above. It quarantines split APKs, requested Android permissions, multi-signer packages, a current signer outside the signing history, duplicate Source ids, shared Source processes, package replacement during binding, and runtime descriptor drift.
 
 ## Repository layout
 

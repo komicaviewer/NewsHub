@@ -9,12 +9,12 @@ const val BUILTIN_REPOSITORY_DOMAIN_ID = "00000000-0000-0000-0000-000000000001"
 
 data class SourceIdentity(
     val packageName: String,
-    /** Stable Host-pinned signing-lineage anchor. Identity keys must use this, never signer order. */
+    /** Oldest certificate in the APK signing history; stable across key rotation. Identity keys must use this. */
     val signerSha256: String,
     val sourceId: String,
-    /** Certificate currently signing the installed APK; authorization verifies it belongs to the lineage. */
+    /** Certificate currently signing the installed APK; the loader verifies it belongs to the signing history. */
     val currentSignerSha256: String = signerSha256,
-    /** Canonical UUID of the independently trusted repository that authorized this Source. */
+    /** Canonical UUID of the identity domain; the loader always uses [BUILTIN_REPOSITORY_DOMAIN_ID]. */
     val repositoryDomainId: String = BUILTIN_REPOSITORY_DOMAIN_ID,
 ) {
     init {

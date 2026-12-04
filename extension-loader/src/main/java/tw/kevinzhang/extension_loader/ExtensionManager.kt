@@ -20,16 +20,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import tw.kevinzhang.extension_api.BUILTIN_REPOSITORY_DOMAIN_ID
 import tw.kevinzhang.extension_api.ExtensionProtocol
 import tw.kevinzhang.extension_api.HostBrokerProvider
 import tw.kevinzhang.extension_api.SourceIdentity
 import java.io.File
-import java.security.MessageDigest
-import java.nio.file.Paths
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,7 +45,6 @@ data class QuarantinedExtension(
 class ExtensionManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val brokerProvider: HostBrokerProvider,
-    private val trustPolicyProvider: ExtensionTrustPolicyProvider,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeConnections = mutableListOf<RemoteSourceConnection>()
@@ -62,12 +59,6 @@ class ExtensionManager @Inject constructor(
     init {
         refreshAllExtensions()
         registerPackageReceiver()
-        scope.launch {
-            trustPolicyProvider.changes.drop(1).collect {
-                // Suspending/revoking a domain first revokes every active capability, then rescans.
-                refreshAllExtensions()
-            }
-        }
     }
 
     private fun registerPackageReceiver() {
@@ -140,7 +131,6 @@ class ExtensionManager @Inject constructor(
         refreshAllExtensions()
     }
 
-    /** Installation is only reachable for APKs already verified by the trusted repository layer. */
     @Suppress("DEPRECATION")
     fun installExtension(apkFile: File) {
         require(apkFile.isFile && apkFile.extension.equals("apk", ignoreCase = true)) {
@@ -176,33 +166,13 @@ class ExtensionManager @Inject constructor(
         val quarantined = mutableListOf<QuarantinedExtension>()
         val accepted = candidateServices.groupBy { it.packageName }.flatMap { (packageName, services) ->
             runCatching {
-                val signingPolicy = requireNotNull(trustPolicyProvider.policyForPackage(packageName)) {
-                    "No current threshold-verified package policy"
-                }
                 val info = packageInfo(packageName)
-                val artifactAuthorization = verifyInstalledPackageArtifact(info.toInstalledArtifact(), signingPolicy)
+                verifyInstalledPackageArtifact(info.toInstalledArtifact())
                 val descriptors = services.map { ExtensionDescriptorValidator.fromServiceInfo(it, context.packageName) }
-                verifyExpectedServiceSet(descriptors, signingPolicy)
-                val signingIdentity = verifiedSigningIdentity(packageName, info, signingPolicy)
+                verifyServiceSet(descriptors)
+                val signingIdentity = verifiedSigningIdentity(packageName, info)
                 val packageMarker = info.toInstalledMarker(signingIdentity)
-                descriptors.map { descriptor ->
-                    val expectedService = requireNotNull(signingPolicy.sources[descriptor.sourceId]) {
-                        "Source is absent from signed target"
-                    }
-                    verifyServiceDescriptor(descriptor, expectedService)
-                    val policy = requireNotNull(expectedService.networkPolicy) {
-                        "Signed target does not contain a full Source network policy"
-                    }
-                    verifyExpectedNetworkPolicyHash(expectedService.policyHash, policy)
-                    Candidate(
-                        descriptor,
-                        policy,
-                        signingPolicy,
-                        signingIdentity,
-                        packageMarker,
-                        artifactAuthorization,
-                    )
-                }
+                descriptors.map { descriptor -> Candidate(descriptor, signingIdentity, packageMarker) }
             }.onFailure { error ->
                 services.forEach { service ->
                     quarantined += QuarantinedExtension(packageName, service.name, error.message.orEmpty())
@@ -241,10 +211,10 @@ class ExtensionManager @Inject constructor(
                 for (candidate in packageCandidates) {
                     val identity = SourceIdentity(
                         packageName = packageName,
-                        signerSha256 = candidate.signingIdentity.lineageAnchorSha256,
+                        signerSha256 = candidate.signingIdentity.identitySignerSha256,
                         sourceId = candidate.descriptor.sourceId,
                         currentSignerSha256 = candidate.signingIdentity.currentSignerSha256,
-                        repositoryDomainId = candidate.signingPolicy.repositoryDomainId,
+                        repositoryDomainId = BUILTIN_REPOSITORY_DOMAIN_ID,
                     )
                     val connection = RemoteSourceConnection(context, candidate.descriptor) {
                         brokerProvider.revoke(identity)
@@ -255,11 +225,7 @@ class ExtensionManager @Inject constructor(
                     }
                     val unchangedAfterBind = runCatching {
                         val currentInfo = packageInfo(packageName)
-                        val currentSigningIdentity = verifiedSigningIdentity(
-                            packageName,
-                            currentInfo,
-                            candidate.signingPolicy,
-                        )
+                        val currentSigningIdentity = verifiedSigningIdentity(packageName, currentInfo)
                         verifyPackageUnchangedAfterBind(
                             candidate.packageMarker,
                             currentInfo.toInstalledMarker(currentSigningIdentity),
@@ -347,7 +313,6 @@ class ExtensionManager @Inject constructor(
 
         val installed = sourcesByPackage.map { (packageName, loadedSources) ->
             val info = packageInfo(packageName)
-            val packageCandidate = loadedSources.first().candidate
             InstalledExtension(
                 pkgName = packageName,
                 name = packageName,
@@ -355,22 +320,6 @@ class ExtensionManager @Inject constructor(
                 versionCode = PackageInfoCompat.getLongVersionCode(info),
                 lang = loadedSources.map { it.source.language }.distinct().singleOrNull().orEmpty(),
                 sources = loadedSources.map(LoadedSource::source),
-                provenance = InstalledExtensionProvenance(
-                    repositoryDomainId = packageCandidate.signingPolicy.repositoryDomainId,
-                    packageName = packageName,
-                    targetSha256 = packageCandidate.artifactAuthorization.sha256,
-                    targetLength = packageCandidate.artifactAuthorization.length,
-                    lineageAnchorSha256 = packageCandidate.signingIdentity.lineageAnchorSha256,
-                    currentSignerSha256 = packageCandidate.signingIdentity.currentSignerSha256,
-                    sources = loadedSources.map { loaded ->
-                        InstalledSourceProvenance(
-                            sourceId = loaded.candidate.descriptor.sourceId,
-                            policyHash = loaded.candidate.signingPolicy.sources
-                                .getValue(loaded.candidate.descriptor.sourceId)
-                                .policyHash,
-                        )
-                    },
-                ),
             )
         }
         return ScanResult(installed, quarantined, connections, identities)
@@ -397,42 +346,24 @@ class ExtensionManager @Inject constructor(
         }
     }
 
-    private fun verifiedSigningIdentity(
-        packageName: String,
-        info: PackageInfo,
-        trustPolicy: ExtensionSigningPolicy,
-    ): VerifiedSigningIdentity {
+    private fun verifiedSigningIdentity(packageName: String, info: PackageInfo): VerifiedSigningIdentity {
         require(info.packageName == packageName) { "PackageInfo belongs to a different package" }
         val signingInfo = requireNotNull(info.signingInfo) { "Package has no signing information" }
-        require(!signingInfo.hasMultipleSigners()) { "Multi-signer extension packages are not supported" }
-        val history = signingInfo.signingCertificateHistory.orEmpty().map(::certificateSha256).toSet()
-        val currentSigners = signingInfo.apkContentsSigners.orEmpty().map(::certificateSha256).toSet()
-        require(currentSigners.size == 1) { "Extension must have exactly one current signer" }
-        val currentSigner = currentSigners.single()
-        require(currentSigner in history) { "Current signer is outside the authorized lineage" }
-        require(currentSigner in trustPolicy.approvedCurrentSignersSha256) {
-            "Current extension signer is not approved"
-        }
-        val approvedAnchors = history.intersect(trustPolicy.lineageAnchorsSha256)
-        require(approvedAnchors.size == 1) { "Extension signing lineage has no unique approved anchor" }
-        return VerifiedSigningIdentity(
-            lineageAnchorSha256 = approvedAnchors.single(),
-            currentSignerSha256 = currentSigner,
+        val multipleSigners = signingInfo.hasMultipleSigners()
+        return verifySigningIdentity(
+            hasMultipleSigners = multipleSigners,
+            signingCertificateHistory = if (multipleSigners) {
+                emptyList()
+            } else {
+                signingInfo.signingCertificateHistory.orEmpty().map(android.content.pm.Signature::toByteArray)
+            },
+            currentSigners = signingInfo.apkContentsSigners.orEmpty().map(android.content.pm.Signature::toByteArray),
         )
     }
 
-    private fun certificateSha256(certificate: android.content.pm.Signature): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(certificate.toByteArray())
-            .joinToString("") { "%02x".format(it) }
-
     private fun PackageInfo.toInstalledArtifact(): InstalledPackageArtifact {
         val appInfo = requireNotNull(applicationInfo) { "Extension package has no ApplicationInfo" }
-        val sourceDir = appInfo.sourceDir?.takeIf(String::isNotBlank)
-            ?: throw IllegalArgumentException("Extension package has no base APK path")
         return InstalledPackageArtifact(
-            versionCode = PackageInfoCompat.getLongVersionCode(this),
-            sourcePath = Paths.get(sourceDir),
             splitSourcePaths = buildList {
                 splitNames?.let(::addAll)
                 appInfo.splitSourceDirs?.let(::addAll)
@@ -451,7 +382,6 @@ class ExtensionManager @Inject constructor(
             splitNames = splitNames.orEmpty().toList(),
             splitSourceDirs = appInfo.splitSourceDirs.orEmpty().toList(),
             lastUpdateTime = lastUpdateTime,
-            lineageAnchorSha256 = signingIdentity.lineageAnchorSha256,
             currentSignerSha256 = signingIdentity.currentSignerSha256,
         )
     }
@@ -474,11 +404,8 @@ class ExtensionManager @Inject constructor(
 
     private data class Candidate(
         val descriptor: ExtensionDescriptor,
-        val policy: tw.kevinzhang.extension_api.SourceNetworkPolicy,
-        val signingPolicy: ExtensionSigningPolicy,
         val signingIdentity: VerifiedSigningIdentity,
         val packageMarker: InstalledPackageMarker,
-        val artifactAuthorization: AcceptedExtensionArtifact,
     )
 
     private data class LoadedSource(
@@ -492,11 +419,6 @@ class ExtensionManager @Inject constructor(
         val connection: RemoteSourceConnection,
         val broker: tw.kevinzhang.extension_api.IHostBroker,
         val runtimeDescriptor: ValidatedSourceRuntimeDescriptor,
-    )
-
-    private data class VerifiedSigningIdentity(
-        val lineageAnchorSha256: String,
-        val currentSignerSha256: String,
     )
 
     private data class ScanResult(
