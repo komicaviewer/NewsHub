@@ -45,6 +45,7 @@ class CollectionTimelineViewModel @Inject constructor(
     private val extensionLoader: ExtensionLoader,
     private val sessionManager: SourceSessionManager,
     private val preferenceStore: PreferenceStore,
+    private val pageCache: TimelinePageCache,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -199,6 +200,13 @@ class CollectionTimelineViewModel @Inject constructor(
         _sourceLoadFailures.value = emptyList()
     }
 
+    /** Makes the next load fetch the boards behind the selected chip from their sources again. */
+    fun invalidateShownBoards() {
+        pageCache.invalidate(
+            filterSubscriptionsBySource(subscriptions.value.orEmpty(), selectedSourceId.value),
+        )
+    }
+
     fun selectSource(sourceId: String?) {
         _sourceLoadFailures.value = emptyList()
         viewModelScope.launch {
@@ -239,6 +247,10 @@ class CollectionTimelineViewModel @Inject constructor(
                         onAuthenticationRequired = sessionManager::notifyAuthenticationRequired,
                         feedFiltersBySource = input.feedFiltersBySource,
                         onSourceLoadFailures = { failures -> _sourceLoadFailures.value = failures },
+                        pageCache = pageCache,
+                        sessionEpoch = { sourceId ->
+                            sessionManager.catalogContexts.value[sourceId]?.epoch
+                        },
                     )
                 }.flow
             }

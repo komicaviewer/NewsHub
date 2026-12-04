@@ -217,6 +217,7 @@ fun CollectionTimelineScreen(
             isRefreshing = items.loadState.refresh is LoadState.Loading,
             onRefresh = {
                 viewModel.clearSourceLoadFailures()
+                viewModel.invalidateShownBoards()
                 items.refresh()
             },
             modifier = Modifier.fillMaxSize(),

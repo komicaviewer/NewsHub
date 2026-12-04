@@ -217,6 +217,138 @@ class MergedTimelinePagingSourceTest {
         assertTrue(requests.all { it.filters == selections })
     }
 
+    @Test
+    fun `a board loaded by one timeline is reused by another without a request`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val cache = TimelinePageCache()
+        cachingSource(cache, calls, "first", "second").load(refreshParams())
+
+        val result = cachingSource(cache, calls, "second").load(refreshParams())
+
+        assertEquals(listOf("first", "second"), calls)
+        assertEquals(listOf("second"), (result as PagingSource.LoadResult.Page).data.map { it.sourceId })
+    }
+
+    @Test
+    fun `appended pages are replayed from the cache with their cursor`() = runBlocking {
+        val tokens = mutableListOf<String?>()
+        val cache = TimelinePageCache()
+        val source = cursorSource("reddit") { request ->
+            tokens += request.pageToken
+            val first = request.pageToken == null
+            ThreadSummaryPage(
+                summaries = listOf(summary("reddit", if (first) "first" else "second", 1L)),
+                nextPageToken = if (first) "next" else null,
+            )
+        }
+        fun timeline() = MergedTimelinePagingSource(
+            subscriptions = listOf(subscription("reddit")),
+            sourceResolver = { source },
+            onAuthenticationRequired = {},
+            pageCache = cache,
+            sessionEpoch = { "epoch" },
+        )
+        suspend fun readBothPages(): List<String> {
+            val paging = timeline()
+            val first = paging.load(refreshParams()) as PagingSource.LoadResult.Page
+            val second = paging.load(appendParams(checkNotNull(first.nextKey))) as PagingSource.LoadResult.Page
+            return (first.data + second.data).map { it.id }
+        }
+        readBothPages()
+
+        val replayed = readBothPages()
+
+        assertEquals(listOf(null, "next"), tokens)
+        assertEquals(listOf("first", "second"), replayed)
+    }
+
+    @Test
+    fun `invalidated boards are requested again and other boards stay cached`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val cache = TimelinePageCache()
+        cachingSource(cache, calls, "first", "second").load(refreshParams())
+
+        cache.invalidate(listOf(subscription("first")))
+        cachingSource(cache, calls, "first", "second").load(refreshParams())
+
+        assertEquals(listOf("first", "second", "first"), calls)
+    }
+
+    @Test
+    fun `a failed request is not cached`() = runBlocking {
+        var attempts = 0
+        val cache = TimelinePageCache()
+        val flaky = source("flaky") { _, _ ->
+            if (++attempts == 1) error("offline") else listOf(summary("flaky", "ok", 1L))
+        }
+        fun timeline() = MergedTimelinePagingSource(
+            subscriptions = listOf(subscription("flaky")),
+            sourceResolver = { flaky },
+            onAuthenticationRequired = {},
+            pageCache = cache,
+            sessionEpoch = { "epoch" },
+        )
+        timeline().load(refreshParams())
+
+        val retried = timeline().load(refreshParams())
+
+        assertEquals(2, attempts)
+        assertTrue(retried is PagingSource.LoadResult.Page)
+    }
+
+    @Test
+    fun `a new session epoch does not reuse earlier pages`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val cache = TimelinePageCache()
+        cachingSource(cache, calls, "first", epoch = "signed-in").load(refreshParams())
+
+        cachingSource(cache, calls, "first", epoch = "signed-out").load(refreshParams())
+
+        assertEquals(listOf("first", "first"), calls)
+    }
+
+    @Test
+    fun `a source without an active session is never served from the cache`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val cache = TimelinePageCache()
+        cachingSource(cache, calls, "first", epoch = null).load(refreshParams())
+
+        cachingSource(cache, calls, "first", epoch = null).load(refreshParams())
+
+        assertEquals(listOf("first", "first"), calls)
+    }
+
+    @Test
+    fun `different feed filters do not share cached pages`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val cache = TimelinePageCache()
+        cachingSource(cache, calls, "first", filters = mapOf("sort" to "new")).load(refreshParams())
+
+        cachingSource(cache, calls, "first", filters = mapOf("sort" to "top")).load(refreshParams())
+
+        assertEquals(listOf("first", "first"), calls)
+    }
+
+    private fun cachingSource(
+        cache: TimelinePageCache,
+        calls: MutableList<String>,
+        vararg sourceIds: String,
+        epoch: String? = "epoch",
+        filters: Map<String, String> = emptyMap(),
+    ) = MergedTimelinePagingSource(
+        subscriptions = sourceIds.map { subscription(it) },
+        sourceResolver = { id ->
+            cursorSource(id) {
+                calls += id
+                ThreadSummaryPage(listOf(summary(id, "$id-thread", 1L)), nextPageToken = null)
+            }
+        },
+        onAuthenticationRequired = {},
+        feedFiltersBySource = sourceIds.associateWith { filters },
+        pageCache = cache,
+        sessionEpoch = { epoch },
+    )
+
     private fun refreshParams() =
         PagingSource.LoadParams.Refresh<Int>(key = null, loadSize = 20, placeholdersEnabled = false)
 
