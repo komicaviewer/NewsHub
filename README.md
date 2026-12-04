@@ -41,10 +41,9 @@
 本專案不使用 GitHub Actions。推送 canonical `vMAJOR.MINOR.PATCH` tag 時，GCP
 Cloud Build 的獨立 app-release trigger 會從該 tag 的精確 commit 建置 APK、以既有
 production keystore 簽署、驗證版本／SHA-256／signer certificate，最後建立 GitHub
-Release。Trigger 預設停用，只有簽章、成本與 IAM preflight 通過後才啟用。
+Release。Trigger 與 secrets 直接以 `gcloud` 管理。
 
-第三方 extension 的定期健康檢查、修復、候選驗證、獨立審核與發佈則由 GCP 上的
-`extension-ops`／Cloud Build 控制面負責，與 NewsHub app tag release 分離。
+Extension 發版是手動步驟，說明在 `komicaviewer/extensions-source`。目前沒有自動健康檢查。
 
 ## 開始使用
 
