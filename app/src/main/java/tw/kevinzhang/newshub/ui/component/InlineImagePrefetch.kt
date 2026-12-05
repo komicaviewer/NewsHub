@@ -33,6 +33,7 @@ internal fun inlineImageRequest(
     aspectRatioKey: String,
 ): ImageRequest = ImageRequest.Builder(context)
     .data(model)
+    .animated(model, widthPx)
     // Decode to the full width regardless of the frame's current height; otherwise a tall image
     // would be decoded to fit the 16:9 placeholder and look blurry once the frame grows.
     .size(Size(Dimension(widthPx), Dimension.Undefined))
