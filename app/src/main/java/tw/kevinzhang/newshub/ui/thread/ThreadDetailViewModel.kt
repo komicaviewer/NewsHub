@@ -33,6 +33,7 @@ import tw.kevinzhang.extension_api.AuthenticationRequiredException
 import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
 import tw.kevinzhang.extension_api.model.CommentPage
+import tw.kevinzhang.extension_api.model.CommentSide
 import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Post
 import tw.kevinzhang.extension_api.model.Thread
@@ -517,7 +518,7 @@ class ThreadDetailViewModel @Inject constructor(
                     val merged = mergeCommentContinuation(
                         currentComments = current.visibleComments,
                         currentContinuations = current.continuations,
-                        loadedToken = continuation.token,
+                        loaded = continuation,
                         result = result,
                     )
                     states + (postId to current.copy(
@@ -616,15 +617,42 @@ internal data class CommentContinuationMergeResult(
     val continuations: List<CommentContinuation>,
 )
 
-/** Replaces one expansion point atomically while deduplicating replayed provider results. */
+/**
+ * Replaces one expansion point atomically: loaded comments go where the continuation stood, in
+ * the order the source returned them, and comments already shown keep their position.
+ */
 internal fun mergeCommentContinuation(
     currentComments: List<Comment>,
     currentContinuations: List<CommentContinuation>,
-    loadedToken: String,
+    loaded: CommentContinuation,
     result: CommentPage,
-): CommentContinuationMergeResult = CommentContinuationMergeResult(
-    comments = (currentComments + result.comments).distinctBy(Comment::id),
-    continuations = (
-        currentContinuations.filterNot { it.token == loadedToken } + result.continuations
-    ).distinctBy(CommentContinuation::token),
-)
+): CommentContinuationMergeResult {
+    val currentIds = currentComments.mapTo(mutableSetOf(), Comment::id)
+    val newComments = result.comments.distinctBy(Comment::id).filter { it.id !in currentIds }
+    val index = insertionIndex(currentComments, loaded)
+    return CommentContinuationMergeResult(
+        comments = currentComments.take(index) + newComments + currentComments.drop(index),
+        continuations = (
+            currentContinuations.filterNot { it.token == loaded.token } + result.continuations
+        ).distinctBy(CommentContinuation::token),
+    )
+}
+
+private fun insertionIndex(comments: List<Comment>, continuation: CommentContinuation): Int {
+    val effectiveParents = effectiveParentIds(comments)
+    val parentId = continuation.parentId?.takeIf { parent -> comments.any { it.id == parent } }
+    val level = comments.indices.filter { effectiveParents[it] == parentId }
+    val anchor = level.firstOrNull { comments[it].id == continuation.anchorCommentId }
+    return when {
+        anchor != null && continuation.side == CommentSide.BEFORE -> anchor
+        anchor != null -> anchor + 1
+        continuation.side == CommentSide.BEFORE -> level.firstOrNull() ?: comments.size
+        else -> level.lastOrNull()?.let { it + 1 } ?: comments.size
+    }
+}
+
+/** A parent that is missing or the comment itself counts as root, as [buildCommentForest] shows it. */
+internal fun effectiveParentIds(comments: List<Comment>): List<String?> {
+    val ids = comments.mapTo(mutableSetOf(), Comment::id)
+    return comments.map { comment -> comment.parentId?.takeIf { it != comment.id && it in ids } }
+}

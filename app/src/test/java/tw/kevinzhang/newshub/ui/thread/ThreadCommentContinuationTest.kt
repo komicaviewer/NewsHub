@@ -7,6 +7,7 @@ import org.junit.Test
 import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
 import tw.kevinzhang.extension_api.model.CommentPage
+import tw.kevinzhang.extension_api.model.CommentSide
 import tw.kevinzhang.extension_api.model.Paragraph
 
 class ThreadCommentContinuationTest {
@@ -54,7 +55,7 @@ class ThreadCommentContinuationTest {
                 CommentContinuation("loaded", parentId = "root"),
                 CommentContinuation("untouched"),
             ),
-            loadedToken = "loaded",
+            loaded = CommentContinuation("loaded", parentId = "root"),
             result = CommentPage(
                 comments = listOf(comment("root"), comment("child", parentId = "root")),
                 continuations = listOf(
@@ -68,6 +69,98 @@ class ThreadCommentContinuationTest {
         assertEquals(listOf("untouched", "next"), merged.continuations.map(CommentContinuation::token))
         assertFalse(merged.continuations.any { it.token == "loaded" })
     }
+
+    @Test
+    fun `root BEFORE inserts ahead of first root`() {
+        val merged = merge(listOf(comment("c5"), comment("c6")), before(), listOf(comment("c3"), comment("c4")))
+        assertEquals(listOf("c3", "c4", "c5", "c6"), merged.comments.map(Comment::id))
+    }
+
+    @Test
+    fun `root AFTER appends after last root`() {
+        val merged = merge(listOf(comment("c1"), comment("c2")), after(), listOf(comment("c3")))
+        assertEquals(listOf("c1", "c2", "c3"), merged.comments.map(Comment::id))
+    }
+
+    @Test
+    fun `anchored AFTER fills a middle gap`() {
+        val merged = merge(
+            listOf(comment("c1"), comment("c2"), comment("c9")),
+            after(anchor = "c2"),
+            listOf(comment("c3"), comment("c4")),
+        )
+        assertEquals(listOf("c1", "c2", "c3", "c4", "c9"), merged.comments.map(Comment::id))
+    }
+
+    @Test
+    fun `anchored BEFORE inserts right before anchor`() {
+        val merged = merge(listOf(comment("c1"), comment("c9")), before(anchor = "c9"), listOf(comment("c8")))
+        assertEquals(listOf("c1", "c8", "c9"), merged.comments.map(Comment::id))
+    }
+
+    @Test
+    fun `nested BEFORE inserts ahead of first sibling`() {
+        val merged = merge(
+            listOf(comment("p"), comment("r2", "p"), comment("r3", "p")),
+            before(parent = "p"),
+            listOf(comment("r1", "p")),
+        )
+        assertEquals(listOf("p", "r1", "r2", "r3"), merged.comments.map(Comment::id))
+    }
+
+    @Test
+    fun `anchor missing degrades to level edge`() {
+        val merged = merge(listOf(comment("c1"), comment("c2")), after(anchor = "gone"), listOf(comment("c3")))
+        assertEquals(listOf("c1", "c2", "c3"), merged.comments.map(Comment::id))
+    }
+
+    @Test
+    fun `anchor in another level degrades`() {
+        val merged = merge(
+            listOf(comment("p"), comment("r1", "p"), comment("c2")),
+            after(anchor = "r1"),
+            listOf(comment("c3")),
+        )
+        assertEquals(listOf("p", "r1", "c2", "c3"), merged.comments.map(Comment::id))
+    }
+
+    @Test
+    fun `continuation under a missing parent acts as root`() {
+        val merged = merge(listOf(comment("c2"), comment("c3")), before(parent = "gone"), listOf(comment("c1")))
+        assertEquals(listOf("c1", "c2", "c3"), merged.comments.map(Comment::id))
+    }
+
+    @Test
+    fun `replayed comments keep original position`() {
+        val merged = merge(listOf(comment("c2"), comment("c3")), before(), listOf(comment("c1"), comment("c2")))
+        assertEquals(listOf("c1", "c2", "c3"), merged.comments.map(Comment::id))
+    }
+
+    @Test
+    fun `loaded token replaced by returned continuations`() {
+        val loaded = before()
+        val merged = mergeCommentContinuation(
+            currentComments = listOf(comment("c5")),
+            currentContinuations = listOf(loaded),
+            loaded = loaded,
+            result = CommentPage(listOf(comment("c4")), listOf(CommentContinuation("older", side = CommentSide.BEFORE))),
+        )
+        assertEquals(listOf("older"), merged.continuations.map(CommentContinuation::token))
+    }
+
+    private fun before(anchor: String? = null, parent: String? = null) =
+        CommentContinuation("loaded", parentId = parent, anchorCommentId = anchor, side = CommentSide.BEFORE)
+
+    private fun after(anchor: String? = null, parent: String? = null) =
+        CommentContinuation("loaded", parentId = parent, anchorCommentId = anchor, side = CommentSide.AFTER)
+
+    private fun merge(current: List<Comment>, loaded: CommentContinuation, loadedComments: List<Comment>) =
+        mergeCommentContinuation(
+            currentComments = current,
+            currentContinuations = listOf(loaded),
+            loaded = loaded,
+            result = CommentPage(loadedComments),
+        )
 
     private fun comment(id: String, parentId: String? = null) = Comment(
         id = id,
