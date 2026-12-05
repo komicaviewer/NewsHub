@@ -41,6 +41,13 @@ class LocalExtensionTest {
         assertEquals(listOf(LocalExtension("a.pkg", "Alpha", "1.0", listOf("S1", "S2"), emptyList())), result)
     }
 
+    @Test fun `loaded package prefers package label over its package name`() {
+        val result = mergeLocalExtensions(listOf(installed("k.pkg", "k.pkg", "0.4.15", "S1")), emptyList()) {
+            PackageLabel("NewsHub: Komica2", "0.4.15")
+        }
+        assertEquals("NewsHub: Komica2", result.single().name)
+    }
+
     @Test fun `quarantined package uses package label and dedupes reasons`() {
         val quarantined = listOf(
             QuarantinedExtension("p.pkg", "S1", "bad perm"),

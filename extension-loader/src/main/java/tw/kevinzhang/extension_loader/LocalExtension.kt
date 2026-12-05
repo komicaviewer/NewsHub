@@ -28,10 +28,11 @@ internal fun mergeLocalExtensions(
         .mapValues { (_, entries) -> entries.map(QuarantinedExtension::reason).distinct() }
     return (installedByPackage.keys + reasonsByPackage.keys).map { pkg ->
         val loaded = installedByPackage[pkg]
-        val label = if (loaded == null) labelOf(pkg) else null
+        // InstalledExtension.name holds the package name, so the package label is the display name.
+        val label = labelOf(pkg)
         LocalExtension(
             pkgName = pkg,
-            name = loaded?.name ?: label?.name ?: pkg,
+            name = label?.name ?: loaded?.name ?: pkg,
             versionName = loaded?.versionName ?: label?.versionName ?: "",
             sourceNames = loaded?.sources?.map { it.name }.orEmpty(),
             quarantineReasons = reasonsByPackage[pkg].orEmpty(),
