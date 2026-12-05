@@ -60,6 +60,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -202,6 +203,11 @@ fun ThreadDetailScreen(
     val novelReading = remember(thread?.posts, novelActive) {
         if (novelActive) buildNovelReading(thread?.posts.orEmpty()) else null
     }
+    // Back leaves the novel reader for the regular thread view before it leaves the thread.
+    val navigateBack: () -> Unit = {
+        if (novelActive) viewModel.setNovelMode(false) else onNavigateUp()
+    }
+    BackHandler(enabled = novelActive && galleryRequest == null) { viewModel.setNovelMode(false) }
     NovelSystemBars(
         active = novelActive,
         hidden = novelActive && !novelControlsVisible,
@@ -335,7 +341,7 @@ fun ThreadDetailScreen(
                 )
             },
             navigationIcon = {
-                IconButton(onClick = onNavigateUp) {
+                IconButton(onClick = navigateBack) {
                     Icon(
                         imageVector = Icons.Outlined.ArrowBack,
                         contentDescription = "Back",
@@ -454,7 +460,7 @@ fun ThreadDetailScreen(
 
     Box(modifier = Modifier
         .fillMaxSize()
-        .swipeToGoBack(onNavigateUp)) {
+        .swipeToGoBack(navigateBack, staysOnScreen = novelActive)) {
         Scaffold(
             topBar = {
                 if (!novelActive) threadTopBar(null)
