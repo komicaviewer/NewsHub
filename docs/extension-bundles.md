@@ -9,7 +9,7 @@ meta:
 
 # What contract must a NewsHub extension APK follow?
 
-This reference defines the protocol v2 APK, service, runtime, and network contracts. Use it while reviewing an extension or diagnosing admission failures.
+This reference defines the protocol v3 APK, service, runtime, and network contracts. Use it while reviewing an extension or diagnosing admission failures.
 
 ## APK contents and Android components
 
@@ -41,7 +41,7 @@ Each service declares the fixed discovery action and five metadata values.
     <intent-filter>
         <action android:name="tw.kevinzhang.newshub.extension.SERVICE" />
     </intent-filter>
-    <meta-data android:name="newshub.extension.protocol" android:value="2" />
+    <meta-data android:name="newshub.extension.protocol" android:value="3" />
     <meta-data android:name="newshub.extension.source_id" android:value="com.example.news" />
     <meta-data android:name="newshub.extension.source_name" android:value="Example News" />
     <meta-data android:name="newshub.extension.source_lang" android:value="en" />
@@ -49,7 +49,7 @@ Each service declares the fixed discovery action and five metadata values.
 </service>
 ```
 
-Do not duplicate login fields in the manifest. Protocol v2 obtains authentication behavior from the runtime descriptor.
+Do not duplicate login fields in the manifest. Protocol v3 obtains authentication behavior from the runtime descriptor.
 
 ## Runtime descriptor contract
 
@@ -60,7 +60,7 @@ The Host checks these fields before any content operation:
 - `protocolVersion`
 - `sourceId`, `name`, `language`, and `sourceVersion`
 - `iconUrl`
-- `supportsCommentPagination` and `alwaysUseRawImage`
+- `alwaysUseRawImage`
 - `needsLogin`
 - The complete web-cookie authentication descriptor
 - `webLoginUserAgent`
@@ -83,7 +83,7 @@ Image, video, and link URLs in returned models reach the UI unchanged. NewsHub l
 
 `ThreadPage.posts` contains one fetched page. Keep post IDs stable across refreshes. The default bridge accepts only a null token and calls `getThread`.
 
-If `supportsCommentPagination` is `true`, return comments through `getComments`. Otherwise, include every fetched comment in each `Post.comments` value.
+Include every fetched comment in `Post.comments`, in display order from top to bottom. Offer the comments the response omitted through `Post.commentContinuations`; NewsHub loads each with `getCommentContinuation` only on request. A `CommentContinuation` sits in the level named by `parentId` (null for root comments), next to the comment `anchorCommentId` names, on its `side`: `BEFORE` above it, `AFTER` below it and its replies. A null `anchorCommentId` means the edge of that level, so a source that shows its newest comments first offers older ones with `side = BEFORE`. NewsHub inserts loaded comments where the continuation was and places the continuations the result returns by their own anchors.
 
 ## Installation and binding
 

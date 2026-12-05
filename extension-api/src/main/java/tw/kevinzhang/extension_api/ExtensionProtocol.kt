@@ -51,7 +51,7 @@ import kotlin.coroutines.resumeWithException
 
 /** Current, breaking extension protocol. There is deliberately no legacy fallback. */
 object ExtensionProtocol {
-    const val VERSION = 2
+    const val VERSION = 3
     const val SERVICE_ACTION = "tw.kevinzhang.newshub.extension.SERVICE"
     private const val PROD_HOST_PACKAGE = "tw.kevinzhang.newshub"
     private const val BIND_PERMISSION_SUFFIX = ".permission.BIND_EXTENSION"
@@ -76,7 +76,7 @@ object ExtensionProtocol {
     const val OP_THREAD_SUMMARIES = 3
     const val OP_THREAD = 4
     const val OP_THREAD_PAGE = 5
-    const val OP_COMMENTS = 6
+    // 6 retired: former OP_COMMENTS
     const val OP_WEB_URL = 7
     const val OP_VALIDATE_SESSION = 8
     const val OP_BOARD_WEB_URL = 9
@@ -160,7 +160,6 @@ private class ParagraphAdapter : JsonSerializer<Paragraph>, JsonDeserializer<Par
 
 data class ThreadSummariesRequest(val board: Board, val page: Int)
 data class ThreadPageRequest(val summary: ThreadSummary, val pageToken: String?)
-data class CommentPageRequest(val post: Post, val page: Int)
 data class CommentContinuationRequest(val post: Post, val continuation: CommentContinuation)
 data class WebUrlRequest(val summary: ThreadSummary)
 data class BoardWebUrlRequest(val board: Board)
@@ -173,13 +172,12 @@ data class SourceRuntimeDescriptor(
     val language: String,
     val sourceVersion: Int,
     val iconUrl: String?,
-    val supportsCommentPagination: Boolean,
     val alwaysUseRawImage: Boolean,
     /** Source behavior flag. Authentication capability is independently derived from [webCookieAuth]. */
     val needsLogin: Boolean,
     val webCookieAuth: WebCookieAuthDescriptor?,
     val webLoginUserAgent: String?,
-    /** Optional fields keep wire compatibility with already-published protocol-v2 services. */
+    /** Optional fields default when a Source omits them. */
     val oauthAuth: OAuthAuthDescriptor? = null,
     val supportsThreadSummaryPages: Boolean = false,
     val oauth1Auth: OAuth1AuthDescriptor? = null,
@@ -320,10 +318,6 @@ private suspend fun executeSourceOperation(source: Source, operation: Int, reque
         ExtensionProtocol.OP_THREAD_PAGE -> ExtensionWireJson.decode<ThreadPageRequest>(request).let {
             ExtensionWireJson.encode(source.getThreadPage(it.summary, it.pageToken))
         }
-        ExtensionProtocol.OP_COMMENTS -> ExtensionWireJson.decode<CommentPageRequest>(request).let {
-            require(it.page > 0) { "page must be positive" }
-            ExtensionWireJson.encode(source.getComments(it.post, it.page))
-        }
         ExtensionProtocol.OP_COMMENT_CONTINUATION ->
             ExtensionWireJson.decode<CommentContinuationRequest>(request).let {
                 ExtensionWireJson.encode(source.getCommentContinuation(it.post, it.continuation))
@@ -378,7 +372,6 @@ internal fun Source.toRuntimeDescriptor(): SourceRuntimeDescriptor {
         language = language,
         sourceVersion = version,
         iconUrl = iconUrl,
-        supportsCommentPagination = supportsCommentPagination,
         alwaysUseRawImage = alwaysUseRawImage,
         needsLogin = needsLogin,
         webCookieAuth = webCookie,
@@ -578,7 +571,6 @@ internal fun operationName(operation: Int): String = when (operation) {
     ExtensionProtocol.OP_THREAD_SUMMARIES -> "thread_summaries"
     ExtensionProtocol.OP_THREAD -> "thread"
     ExtensionProtocol.OP_THREAD_PAGE -> "thread_page"
-    ExtensionProtocol.OP_COMMENTS -> "comments"
     ExtensionProtocol.OP_WEB_URL -> "web_url"
     ExtensionProtocol.OP_WEB_PAGE_REQUEST -> "web_page_request"
     ExtensionProtocol.OP_VALIDATE_SESSION -> "validate_session"

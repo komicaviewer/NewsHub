@@ -36,12 +36,12 @@ class ExtensionDescriptorTest {
 
     @Test
     fun `rejects legacy or future protocol instead of negotiating fallback`() {
-        assertInvalid(validService().apply { metaData.putInt(ExtensionProtocol.META_PROTOCOL, 0) })
-        assertInvalid(validService().apply { metaData.putInt(ExtensionProtocol.META_PROTOCOL, 3) })
+        assertInvalid(validService().apply { metaData.putInt(ExtensionProtocol.META_PROTOCOL, 2) })
+        assertInvalid(validService().apply { metaData.putInt(ExtensionProtocol.META_PROTOCOL, 4) })
     }
 
     @Test
-    fun `protocol v2 rejects every legacy manifest login field`() {
+    fun `protocol v3 rejects every legacy manifest login field`() {
         listOf(
             ExtensionProtocol.META_NEEDS_LOGIN to true,
             ExtensionProtocol.META_LOGIN_URL to "https://login.example.com",

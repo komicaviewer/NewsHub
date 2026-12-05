@@ -33,9 +33,8 @@ class ThreadListEntriesTest {
             commentStates = mapOf(
                 "p1" to CommentUiState(
                     visibleComments = (1..300).map { comment("c$it") },
-                    hasMore = false,
                 ),
-                "p2" to CommentUiState(visibleComments = emptyList(), hasMore = true),
+                "p2" to CommentUiState(visibleComments = emptyList()),
             ),
         )
 
@@ -45,11 +44,8 @@ class ThreadListEntriesTest {
         assertEquals(listOf(true), firstGroup.filter { it.endsGroup }.map { it == firstGroup.last() })
 
         val secondGroup = entries.filter { it.post == second }
-        assertEquals(
-            listOf(ThreadListEntry.PostEntry::class, ThreadListEntry.LoadMoreEntry::class),
-            secondGroup.map { it::class },
-        )
-        assertEquals(listOf(false, true), secondGroup.map { it.endsGroup })
+        assertEquals(listOf(ThreadListEntry.PostEntry::class), secondGroup.map { it::class })
+        assertEquals(listOf(true), secondGroup.map { it.endsGroup })
         assertEquals(entries.size, entries.map { it.key }.distinct().size)
     }
 

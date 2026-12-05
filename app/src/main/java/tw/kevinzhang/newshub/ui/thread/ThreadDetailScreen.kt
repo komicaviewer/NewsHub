@@ -565,26 +565,6 @@ fun ThreadDetailScreen(
                                             },
                                         )
                                     }
-
-                                    is ThreadListEntry.LoadMoreEntry -> PostCommentBlock(
-                                        threadedPost = threadedPost,
-                                        isOriginalPost = isOriginalPost,
-                                        endsGroup = entry.endsGroup,
-                                    ) {
-                                        if (entry.isLoading) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier
-                                                    .size(16.dp)
-                                                    .padding(top = 4.dp),
-                                                strokeWidth = 2.dp,
-                                            )
-                                        } else {
-                                            TextButton(
-                                                onClick = { viewModel.loadMoreComments(post.id) },
-                                                contentPadding = PaddingValues(0.dp),
-                                            ) { LabelSmallText(text = "載入更多留言") }
-                                        }
-                                    }
                                 }
                             }
                             if (thread != null) {
@@ -924,13 +904,6 @@ internal sealed interface ThreadListEntry {
         override val contentType get() = "comment"
         override val startsGroup get() = false
     }
-
-    data class LoadMoreEntry(override val post: ThreadedPost, val isLoading: Boolean) : ThreadListEntry {
-        override val key get() = "more-comments\u0000${post.post.id}"
-        override val contentType get() = "more-comments"
-        override val startsGroup get() = false
-        override val endsGroup get() = true
-    }
 }
 
 /** A comment forest flattened so each comment is its own lazy item. */
@@ -969,19 +942,16 @@ internal fun buildThreadListEntries(
         val rows = state?.let {
             flattenCommentForest(buildCommentForest(it.visibleComments, it.continuations))
         }.orEmpty()
-        val footer = state?.takeIf { it.isLoading || it.hasMore }
-        val hasFooter = footer != null
-        add(ThreadListEntry.PostEntry(threadedPost, endsGroup = rows.isEmpty() && !hasFooter))
+        add(ThreadListEntry.PostEntry(threadedPost, endsGroup = rows.isEmpty()))
         rows.forEachIndexed { index, row ->
             add(
                 ThreadListEntry.CommentEntry(
                     post = threadedPost,
                     row = row,
-                    endsGroup = index == rows.lastIndex && !hasFooter,
+                    endsGroup = index == rows.lastIndex,
                 ),
             )
         }
-        if (footer != null) add(ThreadListEntry.LoadMoreEntry(threadedPost, isLoading = footer.isLoading))
     }
 }
 

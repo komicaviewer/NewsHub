@@ -30,7 +30,6 @@ class MergedTimelinePagingSourceTest {
             override val language = "zh-TW"
             override val version = 1
             override val iconUrl: String? = null
-            override val supportsCommentPagination = false
             override val alwaysUseRawImage = false
             override val needsLogin = false
 
@@ -397,7 +396,6 @@ class MergedTimelinePagingSourceTest {
         override val language = "zh-TW"
         override val version = 1
         override val iconUrl: String? = null
-        override val supportsCommentPagination = false
         override val alwaysUseRawImage = false
         override val needsLogin = false
 
@@ -419,7 +417,6 @@ class MergedTimelinePagingSourceTest {
         override val language = "en"
         override val version = 1
         override val iconUrl: String? = null
-        override val supportsCommentPagination = true
         override val alwaysUseRawImage = false
         override val needsLogin = false
 

@@ -21,7 +21,6 @@ import kotlinx.coroutines.withTimeout
 import tw.kevinzhang.extension_api.AuthSpec
 import tw.kevinzhang.extension_api.AuthenticatedSource
 import tw.kevinzhang.extension_api.BoardWebUrlRequest
-import tw.kevinzhang.extension_api.CommentPageRequest
 import tw.kevinzhang.extension_api.CommentContinuationRequest
 import tw.kevinzhang.extension_api.ExtensionProtocol
 import tw.kevinzhang.extension_api.ExtensionWireJson
@@ -207,7 +206,6 @@ internal open class RemoteSource(
     final override val language: String = descriptor.lang
     final override val version: Int = runtimeDescriptor.sourceVersion
     final override val iconUrl: String? = runtimeDescriptor.iconUrl
-    final override val supportsCommentPagination: Boolean = runtimeDescriptor.supportsCommentPagination
     final override val alwaysUseRawImage: Boolean = runtimeDescriptor.alwaysUseRawImage
     final override val needsLogin: Boolean = runtimeDescriptor.needsLogin
 
@@ -251,12 +249,6 @@ internal open class RemoteSource(
             ThreadPageRequest(summary, pageToken),
         ).let { page -> page.copy(posts = page.posts.map(::withoutRawHtml)) }
 
-    override suspend fun getComments(post: Post, page: Int): CommentPage =
-        call<CommentPageRequest, CommentPage>(
-            ExtensionProtocol.OP_COMMENTS,
-            CommentPageRequest(post, page),
-        )
-
     override suspend fun getCommentContinuation(
         post: Post,
         continuation: CommentContinuation,
@@ -297,7 +289,6 @@ private fun remoteOperationName(operation: Int): String = when (operation) {
     ExtensionProtocol.OP_THREAD_SUMMARIES -> "thread_summaries"
     ExtensionProtocol.OP_THREAD -> "thread"
     ExtensionProtocol.OP_THREAD_PAGE -> "thread_page"
-    ExtensionProtocol.OP_COMMENTS -> "comments"
     ExtensionProtocol.OP_WEB_URL -> "web_url"
     ExtensionProtocol.OP_WEB_PAGE_REQUEST -> "web_page_request"
     ExtensionProtocol.OP_VALIDATE_SESSION -> "validate_session"

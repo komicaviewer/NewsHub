@@ -70,7 +70,7 @@ entries with removed trust fields still decode). Interface: `getRepositoryDomain
 
 | Key | Value |
 |-----|-------|
-| `newshub.extension.protocol` | `1` |
+| `newshub.extension.protocol` | `3` |
 | `newshub.extension.source_id` | Stable Source ID |
 | `newshub.extension.source_name` | Display name |
 | `newshub.extension.source_lang` | Language tag |

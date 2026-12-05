@@ -54,11 +54,9 @@ class ThreadCommentContinuationTest {
                 CommentContinuation("loaded", parentId = "root"),
                 CommentContinuation("untouched"),
             ),
-            currentHasMore = false,
             loadedToken = "loaded",
             result = CommentPage(
                 comments = listOf(comment("root"), comment("child", parentId = "root")),
-                hasMore = true,
                 continuations = listOf(
                     CommentContinuation("next", parentId = "child"),
                     CommentContinuation("untouched"),
@@ -69,7 +67,6 @@ class ThreadCommentContinuationTest {
         assertEquals(listOf("root", "child"), merged.comments.map(Comment::id))
         assertEquals(listOf("untouched", "next"), merged.continuations.map(CommentContinuation::token))
         assertFalse(merged.continuations.any { it.token == "loaded" })
-        assertTrue(merged.hasMore)
     }
 
     private fun comment(id: String, parentId: String? = null) = Comment(

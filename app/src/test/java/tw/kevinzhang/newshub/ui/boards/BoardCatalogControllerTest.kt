@@ -144,7 +144,6 @@ class BoardCatalogControllerTest {
         override val language = "zh-TW"
         override val version = 1
         override val iconUrl: String? = null
-        override val supportsCommentPagination = false
         override val alwaysUseRawImage = false
         override val needsLogin = false
         override suspend fun getBoardPage(request: BoardPageRequest) = load(request)
