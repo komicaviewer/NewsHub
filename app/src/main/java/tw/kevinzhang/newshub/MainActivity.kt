@@ -5,6 +5,10 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import tw.kevinzhang.newshub.ui.component.LocalSwipeBackExclusions
+import tw.kevinzhang.newshub.ui.component.SwipeBackExclusions
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
@@ -35,7 +39,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val navController = rememberNavController()
-            bindAppScreen(navController = navController)
+            val swipeBackExclusions = remember { SwipeBackExclusions() }
+            CompositionLocalProvider(LocalSwipeBackExclusions provides swipeBackExclusions) {
+                bindAppScreen(navController = navController)
+            }
         }
         handleOAuthCallback(intent)
     }

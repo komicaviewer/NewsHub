@@ -28,6 +28,7 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFram
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.newshub.ui.component.appClickable
+import tw.kevinzhang.newshub.ui.component.excludeFromSwipeBack
 
 private val YouTubeVideoId = Regex("^[A-Za-z0-9_-]{11}$")
 private val YouTubeHosts = setOf(
@@ -120,6 +121,6 @@ private fun YouTubeInlinePlayer(videoId: String, modifier: Modifier = Modifier) 
             lifecycle.removeObserver(view)
             view.release()
         },
-        modifier = modifier,
+        modifier = modifier.excludeFromSwipeBack(),
     )
 }
