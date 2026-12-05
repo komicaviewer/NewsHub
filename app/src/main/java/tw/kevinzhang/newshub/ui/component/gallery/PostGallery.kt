@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -433,7 +434,11 @@ private fun GalleryMediaPager(
                 }
             }
 
-            is Paragraph.VideoInfo -> VideoPlayer(
+            is Paragraph.VideoInfo -> item.youTubeVideoId?.let { videoId ->
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    YouTubeEmbed(videoId = videoId, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                }
+            } ?: VideoPlayer(
                 url = item.url,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -737,6 +742,14 @@ private fun GalleryThumbnailRail(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
+                        item.youTubeVideoId?.let { videoId ->
+                            AsyncImage(
+                                model = youTubeThumbnailUrl(videoId),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
                         Icon(
                             imageVector = Icons.Default.PlayArrow,
                             contentDescription = null,
