@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -199,8 +200,11 @@ fun ThreadDetailScreen(
             }
         }
     }
+    val listEntries = remember(displayedPosts, commentStates) {
+        buildThreadListEntries(displayedPosts, commentStates)
+    }
     val jumpToPost: (String) -> Unit = { postId ->
-        val postIndex = displayedPosts.indexOfFirst { it.post.id == postId }
+        val postIndex = listEntries.indexOfFirst { it is ThreadListEntry.PostEntry && it.post.post.id == postId }
         if (postIndex >= 0) {
             coroutineScope.launch {
                 val returnIndex = listState.firstVisibleItemIndex
@@ -431,43 +435,91 @@ fun ThreadDetailScreen(
                             .widthIn(max = 840.dp)
                             .align(Alignment.TopCenter),
                         contentPadding = PaddingValues(bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(PostSpacing),
                     ) {
-                        if (loadError != null && thread != null) {
+                        val hasErrorNotice = loadError != null && thread != null
+                        if (hasErrorNotice) {
                             item(key = "refresh-error") {
                                 ErrorNotice(message = loadError.orEmpty(), onRetry = viewModel::refresh)
                             }
                         }
-                        items(displayedPosts, key = { it.post.id }) { threadedPost ->
+                        itemsIndexed(
+                            listEntries,
+                            key = { _, entry -> entry.key },
+                            contentType = { _, entry -> entry.contentType },
+                        ) { index, entry ->
+                            val threadedPost = entry.post
                             val post = threadedPost.post
-                            ExtPostCard(
-                                post = post,
-                                title = thread?.title,
-                                actualDepth = threadedPost.actualDepth,
-                                visualDepth = threadedPost.visualDepth,
-                                nextVisualDepth = threadedPost.nextVisualDepth,
-                                isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id,
-                                isRead = post.id in readPostIds,
-                                isHighlighted = post.id == highlightedPostId,
-                                onHighlightDone = {
-                                    if (post.id == highlightedPostId) highlightedPostId = null
-                                },
-                                alwaysUseRawImage = alwaysUseRawImage,
-                                commentUiState = commentStates[post.id],
-                                onShowReplies = { repliesDialogForPostId = post.id },
-                                onReplyToClick = onReplyToClick,
-                                onMediaClick = { startIndex ->
-                                    galleryRequest = GalleryRequest(post.id, startIndex)
-                                },
-                                onLoadMoreCommentsClick = { viewModel.loadMoreComments(post.id) },
-                                onLoadCommentContinuation = { continuation ->
-                                    viewModel.loadCommentContinuation(post.id, continuation)
-                                },
-                            )
+                            val isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id
+                            val groupModifier = if (entry.startsGroup && (index > 0 || hasErrorNotice)) {
+                                Modifier.padding(top = PostSpacing)
+                            } else {
+                                Modifier
+                            }
+                            when (entry) {
+                                is ThreadListEntry.PostEntry -> ExtPostCard(
+                                    modifier = groupModifier,
+                                    post = post,
+                                    title = thread?.title,
+                                    actualDepth = threadedPost.actualDepth,
+                                    visualDepth = threadedPost.visualDepth,
+                                    nextVisualDepth = threadedPost.nextVisualDepth,
+                                    endsGroup = entry.endsGroup,
+                                    isOriginalPost = isOriginalPost,
+                                    isRead = post.id in readPostIds,
+                                    isHighlighted = post.id == highlightedPostId,
+                                    onHighlightDone = {
+                                        if (post.id == highlightedPostId) highlightedPostId = null
+                                    },
+                                    alwaysUseRawImage = alwaysUseRawImage,
+                                    onShowReplies = { repliesDialogForPostId = post.id },
+                                    onReplyToClick = onReplyToClick,
+                                    onMediaClick = { startIndex ->
+                                        galleryRequest = GalleryRequest(post.id, startIndex)
+                                    },
+                                )
+
+                                is ThreadListEntry.CommentEntry -> PostCommentBlock(
+                                    threadedPost = threadedPost,
+                                    isOriginalPost = isOriginalPost,
+                                    endsGroup = entry.endsGroup,
+                                ) {
+                                    CommentRowView(
+                                        row = entry.row,
+                                        isLoading = entry.row is CommentRow.More &&
+                                            entry.row.continuation.token in
+                                            commentStates[post.id]?.loadingContinuationTokens.orEmpty(),
+                                        alwaysUseRawImage = alwaysUseRawImage,
+                                        onLoadContinuation = { continuation ->
+                                            viewModel.loadCommentContinuation(post.id, continuation)
+                                        },
+                                    )
+                                }
+
+                                is ThreadListEntry.LoadMoreEntry -> PostCommentBlock(
+                                    threadedPost = threadedPost,
+                                    isOriginalPost = isOriginalPost,
+                                    endsGroup = entry.endsGroup,
+                                ) {
+                                    if (entry.isLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .padding(top = 4.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        TextButton(
+                                            onClick = { viewModel.loadMoreComments(post.id) },
+                                            contentPadding = PaddingValues(0.dp),
+                                        ) { LabelSmallText(text = "載入更多留言") }
+                                    }
+                                }
+                            }
                         }
                         if (thread != null) {
                             item(key = "thread-footer") {
                                 ThreadPagingFooter(
+                                    modifier = Modifier.padding(top = PostSpacing),
                                     paging = threadPaging,
                                     isRefreshing = isLoading,
                                     onLoadMore = viewModel::loadMorePosts,
@@ -604,9 +656,10 @@ private fun ThreadPagingFooter(
     paging: ThreadPagingState,
     isRefreshing: Boolean,
     onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 20.dp),
         verticalArrangement = Arrangement.Center,
@@ -706,17 +759,15 @@ private fun ExtPostCard(
     actualDepth: Int,
     visualDepth: Int,
     nextVisualDepth: Int,
+    endsGroup: Boolean,
     isOriginalPost: Boolean,
     isRead: Boolean,
     isHighlighted: Boolean,
     onHighlightDone: () -> Unit,
     alwaysUseRawImage: Boolean,
-    commentUiState: CommentUiState?,
     onShowReplies: () -> Unit,
     onReplyToClick: (String) -> Unit,
     onMediaClick: (Int) -> Unit,
-    onLoadMoreCommentsClick: () -> Unit,
-    onLoadCommentContinuation: (CommentContinuation) -> Unit,
 ) {
     val highlightAlpha = remember { Animatable(0f) }
     LaunchedEffect(isHighlighted) {
@@ -727,14 +778,15 @@ private fun ExtPostCard(
         }
     }
 
-    val visibleComments = commentUiState?.visibleComments.orEmpty()
     PostBlock(
         modifier = modifier,
         visualDepth = visualDepth,
         nextVisualDepth = nextVisualDepth,
         showGuides = !isOriginalPost,
+        continuesAbove = false,
+        continuesBelow = !endsGroup,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
             PostCard(
                 post = post,
                 isOriginalPost = isOriginalPost,
@@ -748,39 +800,117 @@ private fun ExtPostCard(
                 onReplyToClick = onReplyToClick,
                 onMediaClick = onMediaClick,
             )
-
-            Column(
-                modifier = Modifier.padding(
-                    start = if (isOriginalPost) 16.dp else PostNumberGutter,
-                    end = 16.dp,
-                ),
-            ) {
-            CommentForest(
-                comments = visibleComments,
-                continuations = commentUiState?.continuations.orEmpty(),
-                loadingContinuationTokens = commentUiState?.loadingContinuationTokens.orEmpty(),
-                alwaysUseRawImage = alwaysUseRawImage,
-                onLoadContinuation = onLoadCommentContinuation,
-            )
-            when {
-                commentUiState?.isLoading == true ->
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .padding(top = 4.dp),
-                        strokeWidth = 2.dp,
-                    )
-
-                commentUiState?.hasMore == true ->
-                    TextButton(
-                        onClick = onLoadMoreCommentsClick,
-                        contentPadding = PaddingValues(0.dp),
-                    ) { LabelSmallText(text = "載入更多留言") }
-            }
-            }
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
+}
 
+/** Places one comment-list row under its post, continuing the post's reply guides. */
+@Composable
+private fun PostCommentBlock(
+    threadedPost: ThreadedPost,
+    isOriginalPost: Boolean,
+    endsGroup: Boolean,
+    content: @Composable () -> Unit,
+) {
+    PostBlock(
+        visualDepth = threadedPost.visualDepth,
+        nextVisualDepth = threadedPost.nextVisualDepth,
+        showGuides = !isOriginalPost,
+        continuesAbove = true,
+        continuesBelow = !endsGroup,
+    ) {
+        Box(
+            modifier = Modifier.padding(
+                start = if (isOriginalPost) 16.dp else PostNumberGutter,
+                end = 16.dp,
+            ),
+        ) { content() }
+    }
+}
+
+/** One LazyColumn row: a post, one of its comments, or its "load more comments" control. */
+internal sealed interface ThreadListEntry {
+    val post: ThreadedPost
+    val key: String
+    val contentType: String
+    val startsGroup: Boolean
+    val endsGroup: Boolean
+
+    data class PostEntry(override val post: ThreadedPost, override val endsGroup: Boolean) : ThreadListEntry {
+        override val key get() = post.post.id
+        override val contentType get() = "post"
+        override val startsGroup get() = true
+    }
+
+    data class CommentEntry(
+        override val post: ThreadedPost,
+        val row: CommentRow,
+        override val endsGroup: Boolean,
+    ) : ThreadListEntry {
+        override val key get() = "comment\u0000${post.post.id}\u0000${row.key}"
+        override val contentType get() = "comment"
+        override val startsGroup get() = false
+    }
+
+    data class LoadMoreEntry(override val post: ThreadedPost, val isLoading: Boolean) : ThreadListEntry {
+        override val key get() = "more-comments\u0000${post.post.id}"
+        override val contentType get() = "more-comments"
+        override val startsGroup get() = false
+        override val endsGroup get() = true
+    }
+}
+
+/** A comment forest flattened so each comment is its own lazy item. */
+internal sealed interface CommentRow {
+    val depth: Int
+    val key: String
+
+    data class Item(val comment: Comment, override val depth: Int) : CommentRow {
+        override val key get() = "c\u0000${comment.id}"
+    }
+
+    data class More(val continuation: CommentContinuation, override val depth: Int) : CommentRow {
+        override val key get() = "m\u0000${continuation.token}"
+    }
+}
+
+internal fun flattenCommentForest(forest: List<CommentForestItem>): List<CommentRow> = buildList {
+    fun visit(item: CommentForestItem, depth: Int) {
+        when (item) {
+            is CommentForestItem.Node -> {
+                add(CommentRow.Item(item.comment, depth))
+                item.children.forEach { visit(it, depth + 1) }
+            }
+            is CommentForestItem.More -> add(CommentRow.More(item.continuation, depth))
+        }
+    }
+    forest.forEach { visit(it, 0) }
+}
+
+internal fun buildThreadListEntries(
+    posts: List<ThreadedPost>,
+    commentStates: Map<String, CommentUiState>,
+): List<ThreadListEntry> = buildList {
+    posts.forEach { threadedPost ->
+        val state = commentStates[threadedPost.post.id]
+        val rows = state?.let {
+            flattenCommentForest(buildCommentForest(it.visibleComments, it.continuations))
+        }.orEmpty()
+        val footer = state?.takeIf { it.isLoading || it.hasMore }
+        val hasFooter = footer != null
+        add(ThreadListEntry.PostEntry(threadedPost, endsGroup = rows.isEmpty() && !hasFooter))
+        rows.forEachIndexed { index, row ->
+            add(
+                ThreadListEntry.CommentEntry(
+                    post = threadedPost,
+                    row = row,
+                    endsGroup = index == rows.lastIndex && !hasFooter,
+                ),
+            )
+        }
+        if (footer != null) add(ThreadListEntry.LoadMoreEntry(threadedPost, isLoading = footer.isLoading))
+    }
 }
 
 internal sealed interface CommentForestItem {
@@ -834,36 +964,17 @@ internal fun buildCommentForest(
     }
 }
 
+/** Lays out a flattened comment with the same rails and offsets as a nested branch. */
 @Composable
-private fun CommentForest(
-    comments: List<Comment>,
-    continuations: List<CommentContinuation>,
-    loadingContinuationTokens: Set<String>,
+private fun CommentRowView(
+    row: CommentRow,
+    isLoading: Boolean,
     alwaysUseRawImage: Boolean,
     onLoadContinuation: (CommentContinuation) -> Unit,
 ) {
-    val forest = remember(comments, continuations) { buildCommentForest(comments, continuations) }
-    forest.forEach { item ->
-        CommentForestBranch(
-            item = item,
-            depth = 0,
-            loadingContinuationTokens = loadingContinuationTokens,
-            alwaysUseRawImage = alwaysUseRawImage,
-            onLoadContinuation = onLoadContinuation,
-        )
-    }
-}
-
-@Composable
-private fun CommentForestBranch(
-    item: CommentForestItem,
-    depth: Int,
-    loadingContinuationTokens: Set<String>,
-    alwaysUseRawImage: Boolean,
-    onLoadContinuation: (CommentContinuation) -> Unit,
-) {
-    val visualDepth = depth.coerceAtMost(3)
-    Row(modifier = Modifier.fillMaxWidth()) {
+    val ancestorInset = (1 until row.depth).sumOf { level -> 8 * level.coerceAtMost(3) + 2 + 8 }.dp
+    val visualDepth = row.depth.coerceAtMost(3)
+    Row(modifier = Modifier.fillMaxWidth().padding(start = ancestorInset)) {
         if (visualDepth > 0) {
             Box(
                 modifier = Modifier
@@ -874,32 +985,19 @@ private fun CommentForestBranch(
             )
         }
         Column(modifier = Modifier.weight(1f).padding(start = if (visualDepth > 0) 8.dp else 0.dp)) {
-            when (item) {
-                is CommentForestItem.Node -> {
-                    CommentItem(comment = item.comment, alwaysUseRawImage = alwaysUseRawImage)
-                    item.children.forEach { child ->
-                        CommentForestBranch(
-                            item = child,
-                            depth = depth + 1,
-                            loadingContinuationTokens = loadingContinuationTokens,
-                            alwaysUseRawImage = alwaysUseRawImage,
-                            onLoadContinuation = onLoadContinuation,
+            when (row) {
+                is CommentRow.Item -> CommentItem(comment = row.comment, alwaysUseRawImage = alwaysUseRawImage)
+                is CommentRow.More -> if (isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    TextButton(
+                        onClick = { onLoadContinuation(row.continuation) },
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        val remaining = row.continuation.remainingCount
+                        LabelSmallText(
+                            text = remaining?.let { "載入更多回覆（$it）" } ?: "載入更多回覆",
                         )
-                    }
-                }
-                is CommentForestItem.More -> {
-                    if (item.continuation.token in loadingContinuationTokens) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        TextButton(
-                            onClick = { onLoadContinuation(item.continuation) },
-                            contentPadding = PaddingValues(0.dp),
-                        ) {
-                            val remaining = item.continuation.remainingCount
-                            LabelSmallText(
-                                text = remaining?.let { "載入更多回覆（$it）" } ?: "載入更多回覆",
-                            )
-                        }
                     }
                 }
             }
@@ -927,6 +1025,10 @@ private fun PostBlock(
     nextVisualDepth: Int,
     showGuides: Boolean,
     modifier: Modifier = Modifier,
+    /** True for comment rows: the post's top rule was already drawn above them. */
+    continuesAbove: Boolean = false,
+    /** True when more rows of the same post follow, so guides stop at this row's edge. */
+    continuesBelow: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val guideColor = Futaba.Edge
@@ -938,7 +1040,7 @@ private fun PostBlock(
             .drawBehind {
                 if (!showGuides) return@drawBehind
                 val spacing = PostSpacing.toPx()
-                if (visualDepth <= 1) {
+                if (visualDepth <= 1 && !continuesAbove) {
                     drawLine(
                         color = ruleColor,
                         start = Offset(0f, -spacing / 2),
@@ -953,7 +1055,7 @@ private fun PostBlock(
                 fun guideX(depth: Int) = ReplyIndent.toPx() * (depth - 1) + ReplyGuideInset.toPx()
                 // A guide crosses the list spacing only while the next post stays in its subtree.
                 fun guideEnd(depth: Int) =
-                    if (nextVisualDepth > depth) size.height + spacingPx else size.height
+                    if (!continuesBelow && nextVisualDepth > depth) size.height + spacingPx else size.height
 
                 for (ancestorDepth in 1 until visualDepth) {
                     drawLine(
@@ -964,7 +1066,7 @@ private fun PostBlock(
                     )
                 }
                 // The reply's own guide starts after its content, in the gap above its first child.
-                if (nextVisualDepth > visualDepth) {
+                if (!continuesBelow && nextVisualDepth > visualDepth) {
                     drawLine(
                         color = guideColor,
                         start = Offset(guideX(visualDepth), size.height),
@@ -1146,7 +1248,8 @@ private fun PostByline(post: Post, number: String?, numberColor: Color) {
             )
         }
         Spacer(modifier = Modifier.weight(1f))
-        post.comments.size.takeIf { it > 0 }?.let {
+        (post.comments.size + post.commentContinuations.orEmpty().sumOf { it.remainingCount ?: 0 })
+            .takeIf { it > 0 }?.let {
             Icon(
                 imageVector = Icons.Outlined.ChatBubbleOutline,
                 contentDescription = "$it 則留言",

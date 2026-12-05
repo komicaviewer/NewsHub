@@ -46,8 +46,6 @@ import tw.kevinzhang.newshub.auth.SourceSessionManager
 import tw.kevinzhang.newshub.auth.WebPageGrant
 import javax.inject.Inject
 
-private const val COMMENTS_PAGE_SIZE = 5
-
 data class CommentUiState(
     val visibleComments: List<Comment>,
     val hasMore: Boolean,
@@ -150,10 +148,7 @@ class ThreadDetailViewModel @Inject constructor(
         val visibleComments: List<Comment>,
         val hasMore: Boolean,
         val isLoading: Boolean = false,
-        // network pagination
         val nextPage: Int = 2,
-        // local pagination
-        val allLocalComments: List<Comment> = emptyList(),
         val continuations: List<CommentContinuation> = emptyList(),
         val loadingContinuationTokens: Set<String> = emptySet(),
     )
@@ -497,9 +492,9 @@ class ThreadDetailViewModel @Inject constructor(
         } else {
             posts.associate { post ->
                 post.id to InternalCommentState(
-                    visibleComments = post.comments.take(COMMENTS_PAGE_SIZE),
-                    hasMore = post.comments.size > COMMENTS_PAGE_SIZE,
-                    allLocalComments = post.comments,
+                    visibleComments = post.comments,
+                    hasMore = false,
+                    continuations = post.commentContinuations.orEmpty(),
                 )
             }
         }
@@ -513,36 +508,23 @@ class ThreadDetailViewModel @Inject constructor(
             _commentStates.update { it + (postId to state.copy(isLoading = true)) }
 
             val source = cachedSource ?: return@launch
-
-            if (source.supportsCommentPagination) {
-                val post = _thread.value?.posts?.find { it.id == postId } ?: return@launch
-                val result = try {
-                    source.getComments(post, state.nextPage)
-                } catch (_: AuthenticationRequiredException) {
-                    sessionManager.notifyAuthenticationRequired(sourceId)
-                    CommentPage(emptyList(), false)
-                } catch (_: Exception) {
-                    CommentPage(emptyList(), false)
-                }
-                _commentStates.update { states ->
-                    val current = states[postId] ?: return@update states
-                    states + (postId to current.copy(
-                        visibleComments = current.visibleComments + result.comments,
-                        hasMore = result.hasMore,
-                        nextPage = current.nextPage + 1,
-                        isLoading = false,
-                    ))
-                }
-            } else {
-                val newCount = state.visibleComments.size + COMMENTS_PAGE_SIZE
-                _commentStates.update { states ->
-                    val current = states[postId] ?: return@update states
-                    states + (postId to current.copy(
-                        visibleComments = current.allLocalComments.take(newCount),
-                        hasMore = current.allLocalComments.size > newCount,
-                        isLoading = false,
-                    ))
-                }
+            val post = _thread.value?.posts?.find { it.id == postId } ?: return@launch
+            val result = try {
+                source.getComments(post, state.nextPage)
+            } catch (_: AuthenticationRequiredException) {
+                sessionManager.notifyAuthenticationRequired(sourceId)
+                CommentPage(emptyList(), false)
+            } catch (_: Exception) {
+                CommentPage(emptyList(), false)
+            }
+            _commentStates.update { states ->
+                val current = states[postId] ?: return@update states
+                states + (postId to current.copy(
+                    visibleComments = current.visibleComments + result.comments,
+                    hasMore = result.hasMore,
+                    nextPage = current.nextPage + 1,
+                    isLoading = false,
+                ))
             }
         }
     }
