@@ -53,8 +53,7 @@ Extension 發版是手動步驟，說明在 `komicaviewer/extensions-source`。�
 ## Roadmap
 
 - 搜尋文章
-- 閱讀歷史
-- 收藏貼文、資料備份與還原
+- 資料備份與還原
 
 ## 開發者資訊
 
@@ -65,23 +64,24 @@ Extension 發版是手動步驟，說明在 `komicaviewer/extensions-source`。�
 graph TD
     extension-api[":extension-api"]
     extension-loader[":extension-loader"]
-    collection[":collection"]
+    data[":data"]
     marketplace[":marketplace"]
     app[":app"]
 
     app --> extension-loader
-    app --> collection
+    app --> data
     app --> marketplace
     app --> extension-api
     extension-loader --> extension-api
-    collection --> extension-api
+    data --> extension-api
+    marketplace --> extension-api
 ```
 
 | 模組                  | 說明                                                               |
 |---------------------|------------------------------------------------------------------|
 | `:extension-api`    | 公開介面：`Source`、資料模型（`Board`、`ThreadSummary`、`Post`、`Paragraph` 等） |
 | `:extension-loader` | 載入 APK 形式的擴充套件，提供 `ExtensionLoader`                              |
-| `:collection`       | Room 資料庫，管理使用者定義的收藏集與板塊訂閱                                        |
+| `:data`             | Room 資料庫：收藏集、板塊訂閱、閱讀紀錄、收藏貼文                                      |
 | `:marketplace`      | 讀取 repository index、下載 APK、追蹤安裝狀態              |
 | `:app`              | UI（Jetpack Compose）、導航、Hilt 依賴注入                                 |
 
