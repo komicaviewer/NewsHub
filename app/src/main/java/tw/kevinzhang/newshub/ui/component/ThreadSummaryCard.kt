@@ -15,20 +15,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -56,6 +55,7 @@ fun ThreadSummaryCard(
     val content = summary.cardContent(alwaysUseRawImage)
     val presentation = summary.cardPresentation(content)
     val faded = isRead == true
+    val hasReplyCountColumn = displayMode == TimelineDisplayMode.COMPACT
 
     Column(
         modifier = Modifier
@@ -76,10 +76,16 @@ fun ThreadSummaryCard(
                     .fillMaxHeight()
                     .background(if (faded) Futaba.Edge else sourceHue(summary.sourceId)),
             )
+            if (hasReplyCountColumn) ReplyCountColumn(summary.replyCount, faded)
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 13.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                    .padding(
+                        start = if (hasReplyCountColumn) 4.dp else 13.dp,
+                        end = 16.dp,
+                        top = 12.dp,
+                        bottom = 12.dp,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ThreadMetadata(
@@ -125,20 +131,26 @@ private fun ThreadMetadata(
                 maxLines = 1,
             )
         }
-        Spacer(Modifier.weight(1f))
-        (summary.replyCount ?: summary.commentCount?.takeIf { it > 0 })?.let { count ->
-            Spacer(Modifier.width(12.dp))
-            Icon(
-                imageVector = Icons.Outlined.ChatBubbleOutline,
-                contentDescription = null,
-                modifier = Modifier.size(13.dp),
-                tint = Futaba.Faded,
-            )
-            Spacer(Modifier.width(4.dp))
+    }
+}
+
+/** PTT-style: a big heat-coloured number to the left so busy threads read at a glance. */
+@Composable
+private fun ReplyCountColumn(count: Int?, faded: Boolean) {
+    Box(
+        modifier = Modifier
+            .width(44.dp)
+            .fillMaxHeight(),
+        contentAlignment = Alignment.Center,
+    ) {
+        count?.let {
             Text(
-                text = "$count",
-                style = metaStyle,
-                color = if (faded) Futaba.Faded else Futaba.Paper,
+                text = replyCountLabel(it),
+                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Medium,
+                color = if (faded) Futaba.Faded else replyHeatColor(it),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
             )
         }
     }
@@ -228,6 +240,16 @@ private fun ThreadPreview(preview: String?, faded: Boolean, maxLines: Int) {
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+internal fun replyCountLabel(count: Int): String =
+    if (count >= 1000) "${count / 1000}k" else count.toString()
+
+internal fun replyHeatColor(count: Int): Color = when {
+    count >= 100 -> Futaba.Subject
+    count >= 10 -> Futaba.Heat
+    count > 0 -> Futaba.Name
+    else -> Futaba.Faded
 }
 
 internal data class ThreadSummaryCardContent(

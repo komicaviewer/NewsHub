@@ -21,13 +21,14 @@ object Futaba {
     val SubjectWash = Color(0xFF4A2023)
     val Name = Color(0xFF6FBF8E)
     val Greentext = Color(0xFFA8B85A)
+    val Heat = Color(0xFFD9A441)
 
     /** Hues that tell sources apart on the timeline edge; the first matches the subject red. */
     val SourceHues = listOf(
         Subject,
         Color(0xFF4C8EDA),
         Name,
-        Color(0xFFD9A441),
+        Heat,
         Color(0xFFA58BD8),
         Color(0xFF4FB3A9),
     )
