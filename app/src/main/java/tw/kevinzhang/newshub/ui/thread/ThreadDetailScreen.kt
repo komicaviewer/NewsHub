@@ -92,6 +92,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
+import tw.kevinzhang.extension_api.model.CommentReaction
 import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Post
 import tw.kevinzhang.newshub.filterRepliesBy
@@ -1296,12 +1297,7 @@ private fun CommentItem(comment: Comment, alwaysUseRawImage: Boolean) {
             ),
         verticalAlignment = Alignment.Top,
     ) {
-        // 頭像佔位
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
-        )
+        CommentAvatar(comment.reaction)
         Spacer(modifier = Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             comment.author?.let {
@@ -1316,6 +1312,29 @@ private fun CommentItem(comment: Comment, alwaysUseRawImage: Boolean) {
                 useSmallText = true,
             )
         }
+    }
+}
+
+@Composable
+private fun CommentAvatar(reaction: CommentReaction?) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        val (label, color) = when (reaction) {
+            CommentReaction.UP -> "推" to Futaba.Paper
+            CommentReaction.DOWN -> "噓" to Futaba.Subject
+            CommentReaction.NEUTRAL -> "→" to Futaba.Heat
+            null -> return@Box
+        }
+        Text(
+            text = label,
+            color = color,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
