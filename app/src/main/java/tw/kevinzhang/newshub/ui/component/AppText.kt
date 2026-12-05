@@ -622,7 +622,8 @@ fun Paragraph.Link.Small() {
 @Composable
 fun Paragraph.ImageInfo.View(
     alwaysUseRawImage: Boolean,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    maxHeight: Dp? = null,
 ) {
     val url = selectImageUrl(raw, thumb, alwaysUseRawImage)
     val model = mediaUrlOrNull(url)
@@ -630,13 +631,24 @@ fun Paragraph.ImageInfo.View(
     val maxImageHeight = LocalConfiguration.current.screenHeightDp.dp
     val context = LocalContext.current
     BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        contentAlignment = Alignment.Center,
+        modifier = if (maxHeight == null) {
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        } else {
+            Modifier.fillMaxWidth()
+        },
+        contentAlignment = if (maxHeight == null) Alignment.Center else Alignment.CenterStart,
     ) {
-        val height = (maxWidth / (aspectRatio ?: PLACEHOLDER_ASPECT_RATIO)).coerceAtMost(maxImageHeight)
-        val frameModifier = Modifier.fillMaxWidth().height(height)
+        val frameModifier = if (maxHeight == null) {
+            val height = (maxWidth / (aspectRatio ?: PLACEHOLDER_ASPECT_RATIO)).coerceAtMost(maxImageHeight)
+            Modifier.fillMaxWidth().height(height)
+        } else {
+            // Comment images (stickers) sit inline at a bounded size instead of spanning the column.
+            val ratio = aspectRatio ?: 1f
+            val height = (maxWidth / ratio).coerceAtMost(maxHeight)
+            Modifier.size(width = height * ratio, height = height)
+        }
         if (model == null) {
             Box(modifier = frameModifier, contentAlignment = Alignment.Center) {
                 Text(
