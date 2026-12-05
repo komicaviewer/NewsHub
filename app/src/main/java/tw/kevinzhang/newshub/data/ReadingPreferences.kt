@@ -33,8 +33,31 @@ enum class ReadTrackingMode {
     }
 }
 
+/** Page colours of the novel reader. */
+enum class NovelTheme {
+    NIGHT,
+    PAPER,
+    MOSS;
+
+    fun next(): NovelTheme = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromStoredValue(value: String?): NovelTheme =
+            entries.firstOrNull { it.name == value } ?: NIGHT
+    }
+}
+
+const val NOVEL_FONT_SIZE_MIN = 14
+const val NOVEL_FONT_SIZE_MAX = 26
+const val NOVEL_FONT_SIZE_DEFAULT = 18
+
+fun novelFontSizeFromStoredValue(value: Int?): Int =
+    value?.takeIf { it in NOVEL_FONT_SIZE_MIN..NOVEL_FONT_SIZE_MAX } ?: NOVEL_FONT_SIZE_DEFAULT
+
 data class ReadingPreferences(
     val timelineDisplayMode: TimelineDisplayMode = TimelineDisplayMode.COMPACT,
     val replyDisplayMode: ReplyDisplayMode = ReplyDisplayMode.CONTEXTUAL,
     val readTrackingMode: ReadTrackingMode = ReadTrackingMode.POST_VISIBLE,
+    val novelTheme: NovelTheme = NovelTheme.NIGHT,
+    val novelFontSize: Int = NOVEL_FONT_SIZE_DEFAULT,
 )

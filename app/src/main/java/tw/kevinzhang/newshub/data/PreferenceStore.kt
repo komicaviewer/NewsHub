@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -25,6 +26,8 @@ class PreferenceStore @Inject constructor(
         val KEY_TIMELINE_DISPLAY_MODE = stringPreferencesKey("timeline_display_mode")
         val KEY_REPLY_DISPLAY_MODE = stringPreferencesKey("reply_display_mode")
         val KEY_READ_TRACKING_MODE = stringPreferencesKey("read_tracking_mode")
+        val KEY_NOVEL_THEME = stringPreferencesKey("novel_theme")
+        val KEY_NOVEL_FONT_SIZE = intPreferencesKey("novel_font_size")
     }
 
     private val dataStore = appContext.dataStore
@@ -62,6 +65,18 @@ class PreferenceStore @Inject constructor(
     suspend fun setReadTrackingMode(mode: ReadTrackingMode) {
         dataStore.edit { prefs ->
             prefs[Keys.KEY_READ_TRACKING_MODE] = mode.name
+        }
+    }
+
+    suspend fun setNovelTheme(theme: NovelTheme) {
+        dataStore.edit { prefs ->
+            prefs[Keys.KEY_NOVEL_THEME] = theme.name
+        }
+    }
+
+    suspend fun setNovelFontSize(sizeSp: Int) {
+        dataStore.edit { prefs ->
+            prefs[Keys.KEY_NOVEL_FONT_SIZE] = novelFontSizeFromStoredValue(sizeSp)
         }
     }
 
@@ -106,6 +121,8 @@ class PreferenceStore @Inject constructor(
                 readTrackingMode = ReadTrackingMode.fromStoredValue(
                     preferences[Keys.KEY_READ_TRACKING_MODE],
                 ),
+                novelTheme = NovelTheme.fromStoredValue(preferences[Keys.KEY_NOVEL_THEME]),
+                novelFontSize = novelFontSizeFromStoredValue(preferences[Keys.KEY_NOVEL_FONT_SIZE]),
             ),
         )
     }
