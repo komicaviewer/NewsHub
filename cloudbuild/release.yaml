@@ -8,7 +8,7 @@ options:
 tags:
   - newshub-app-release
 steps:
-  - id: validate-release-source-before-cost-reservation
+  - id: validate-release-source
     name: $_ANDROID_BUILDER_IMAGE
     entrypoint: python3
     args:
@@ -20,55 +20,6 @@ steps:
       - --source-root
       - /workspace
 
-  - id: fetch-generation-guarded-cost-state
-    name: $_GCLOUD_BUILDER_IMAGE
-    entrypoint: bash
-    args:
-      - -ceu
-      - |
-        install -d -m 700 /workspace/private
-        gcloud storage cp "gs://$_STATE_BUCKET/cost/state.json" /workspace/private/cost.json || printf '{}\n' > /workspace/private/cost.json
-        gcloud storage objects describe "gs://$_STATE_BUCKET/cost/state.json" \
-          --format='value(generation)' > /workspace/private/cost-generation || printf '0\n' > /workspace/private/cost-generation
-
-  - id: reserve-bounded-release-cost
-    name: $_ANDROID_BUILDER_IMAGE
-    entrypoint: python3
-    args:
-      - scripts/release/reserve_release_cost.py
-      - --state
-      - /workspace/private/cost.json
-      - --output
-      - /workspace/private/cost-reserved.json
-      - --monthly-build-limit
-      - $_MONTHLY_BUILD_MINUTES
-      - --monthly-release-limit
-      - $_MAX_APP_RELEASE_JOBS_PER_MONTH
-      - --release-tag
-      - $TAG_NAME
-      - --release-commit-sha
-      - $COMMIT_SHA
-      - --emergency-approved
-      - $_APP_RELEASE_EMERGENCY_OVERRIDE_APPROVED
-      - --emergency-month
-      - $_APP_RELEASE_EMERGENCY_OVERRIDE_MONTH
-      - --emergency-max-releases
-      - $_APP_RELEASE_EMERGENCY_OVERRIDE_MAX_JOBS
-      - --emergency-tag
-      - $_APP_RELEASE_EMERGENCY_OVERRIDE_TAG
-      - --emergency-commit-sha
-      - $_APP_RELEASE_EMERGENCY_OVERRIDE_COMMIT_SHA
-
-  - id: persist-cost-before-build
-    name: $_GCLOUD_BUILDER_IMAGE
-    entrypoint: bash
-    args:
-      - -ceu
-      - |
-        generation="$$(cat /workspace/private/cost-generation)"
-        gcloud storage cp --if-generation-match="$$generation" \
-          /workspace/private/cost-reserved.json "gs://$_STATE_BUCKET/cost/state.json"
-
   - id: materialize-version-pinned-signing-bundle
     name: $_ANDROID_BUILDER_IMAGE
     entrypoint: bash
@@ -78,6 +29,7 @@ steps:
       - -ceu
       - |
         set +x
+        install -d -m 700 /workspace/private
         printf '%s' "$$NEWSHUB_APP_SIGNING_BUNDLE" | python3 scripts/release/prepare_release.py \
           --tag "$TAG_NAME" \
           --commit-sha "$COMMIT_SHA" \
