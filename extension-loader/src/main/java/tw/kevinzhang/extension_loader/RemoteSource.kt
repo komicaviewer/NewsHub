@@ -79,8 +79,16 @@ internal class RemoteSourceConnection(
         return bound
     }
 
-    suspend fun awaitService(): ISourceService = withTimeout(ExtensionProtocol.REQUEST_TIMEOUT_MS) {
-        service.filterNotNull().first()
+    // A TimeoutCancellationException is a CancellationException: callers that treat cancellation
+    // as "the user gave up" would otherwise swallow it and wait forever.
+    suspend fun awaitService(): ISourceService = try {
+        withTimeout(ExtensionProtocol.REQUEST_TIMEOUT_MS) {
+            service.filterNotNull().first()
+        }
+    } catch (_: TimeoutCancellationException) {
+        throw SourceFailureException(
+            SourceFailure(SourceFailureCode.TIMED_OUT, operation = "connect", retryable = true),
+        )
     }
 
     suspend inline fun <reified Request, reified Response> call(
@@ -168,9 +176,11 @@ internal class RemoteSourceConnection(
         service.value = ISourceService.Stub.asInterface(binder)
     }
 
+    // Only the isolated process died: the binding stays alive and Android restarts the same
+    // component from the same APK. Revoking here would strand the rebound service without a
+    // broker. A package change kills the binding and reaches onBindingDied instead.
     override fun onServiceDisconnected(name: ComponentName) {
         service.value = null
-        onUnexpectedDisconnect()
     }
 
     override fun onBindingDied(name: ComponentName) {
