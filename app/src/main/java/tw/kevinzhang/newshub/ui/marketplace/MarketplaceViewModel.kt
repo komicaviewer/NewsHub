@@ -7,12 +7,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import tw.kevinzhang.extension_loader.ExtensionManager
+import tw.kevinzhang.extension_loader.LocalExtension
 import tw.kevinzhang.marketplace.MarketplaceRepository
 import tw.kevinzhang.marketplace.RepositoryAccessRequiredException
 import tw.kevinzhang.marketplace.RepositoryDomain
@@ -30,6 +32,15 @@ data class RepoGroup(
     val metadata: RepoMetadata,
     val extensions: List<ExtensionInfo>,
 )
+
+/** Installed packages that no remote index lists; those already show inside their repository group. */
+internal fun localOnly(local: List<LocalExtension>, groups: List<RepoGroup>): List<LocalExtension> {
+    val listed = groups.flatMapTo(mutableSetOf()) { group -> group.extensions.map(ExtensionInfo::id) }
+    return local.filterNot { it.pkgName in listed }
+}
+
+internal fun showsEmptyState(local: List<LocalExtension>, groups: List<RepoGroup>): Boolean =
+    local.isEmpty() && groups.isEmpty()
 
 @HiltViewModel
 class MarketplaceViewModel @Inject constructor(
@@ -50,6 +61,9 @@ class MarketplaceViewModel @Inject constructor(
 
     private val _repoGroups = MutableStateFlow<List<RepoGroup>>(emptyList())
     val repoGroups = _repoGroups.asStateFlow()
+
+    val localExtensions = combine(extensionManager.localExtensions, _repoGroups, ::localOnly)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** pkg → install step */
     private val _installSteps = MutableStateFlow<Map<String, InstallStep>>(emptyMap())
