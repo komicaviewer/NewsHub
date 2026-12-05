@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.*
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.logging.Logger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import tw.kevinzhang.marketplace.RepositoryAccessCredential
@@ -23,7 +24,12 @@ class GitHubFailure(val status: Int = 0, val kind: String = "network") : IOExcep
         kind == "access_denied" -> "已取消 GitHub 授權。"
         kind == "expired_token" -> "GitHub 授權碼已到期，請重新登入。"
         else -> "無法完成 GitHub 請求，請稍後再試。"
-    })
+    }) {
+    /** Worth retrying: the request never got an answer, or GitHub failed on its side. */
+    val transient: Boolean get() = (status == 0 && kind == "network") || status >= 500
+}
+
+private val log = Logger.getLogger("GitHubHttp")
 
 /** Dedicated client: never inherit HTTP logging or source interceptors for OAuth request bodies. */
 class GitHubHttp(base: OkHttpClient) {
@@ -44,7 +50,7 @@ class GitHubHttp(base: OkHttpClient) {
                 suspendCancellableCoroutine<Response> { continuation ->
                     continuation.invokeOnCancellation { call.cancel() }
                     call.enqueue(object : Callback {
-                        override fun onFailure(call: Call, e: IOException) { continuation.resumeWithException(GitHubFailure()) }
+                        override fun onFailure(call: Call, e: IOException) { continuation.resumeWithException(e) }
                         override fun onResponse(call: Call, response: Response) {
                             continuation.resume(response) { response.close() }
                         }
@@ -72,6 +78,13 @@ class GitHubHttp(base: OkHttpClient) {
                     json to (response.header("Link")?.contains("rel=\"next\"") == true)
                 }
             }
+        } catch (e: GitHubFailure) {
+            log.warning("${request.url.encodedPath} failed: status=${e.status} kind=${e.kind}")
+            throw e
+        } catch (e: IOException) {
+            // Covers both connecting and reading the body. Never log headers or bodies.
+            log.warning("${request.url.encodedPath} failed: ${e.javaClass.simpleName}")
+            throw GitHubFailure()
         } finally { lease?.dispose() }
     }
 

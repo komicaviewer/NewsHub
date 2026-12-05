@@ -33,6 +33,36 @@ class GitHubAccountSessionTest {
         assertNull(session.state.value.account)
     }
 
+    @Test fun `login survives network loss while polling and reading the account`() = runTest {
+        var polls = 0
+        var userReads = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val path = chain.request().url.encodedPath
+            val json = when {
+                path.endsWith("device/code") ->
+                    """{"device_code":"secret-code","user_code":"ABCD-EFGH","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}"""
+                path.endsWith("access_token") -> {
+                    if (++polls == 1) throw java.io.IOException("blocked")
+                    """{"access_token":"token","token_type":"bearer","scope":"repo"}"""
+                }
+                else -> {
+                    if (++userReads == 1) throw java.io.IOException("blocked")
+                    """{"id":1,"login":"alice"}"""
+                }
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(json.toResponseBody()).build()
+        }.build()
+        val http = GitHubHttp(client)
+        val vault = MemoryGitHubVault()
+        val session = GitHubAccountSession(GitHubOAuthClient(http, "client", { testScheduler.currentTime }),
+            GitHubRepositoryCatalog(http), vault, { testScheduler.currentTime })
+        session.login()
+        assertNull(session.state.value.error)
+        assertEquals("alice", session.state.value.account?.login)
+        assertEquals(2, polls)
+        assertEquals(2, userReads)
+    }
+
     @Test fun `expired restored token is cleared on first attempted read`() = runTest {
         val vault = MemoryGitHubVault()
         vault.value = GitHubStoredAccount(GitHubAccount(1, "alice"), RepositoryAccessCredential.githubToken("secret"), 10)
