@@ -7,8 +7,24 @@ import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.RichTextColor
 import tw.kevinzhang.extension_api.model.RichTextRun
 import tw.kevinzhang.extension_api.model.ThreadSummary
+import tw.kevinzhang.newshub.ui.theme.Futaba
 
 class ThreadSummaryCardTest {
+    @Test
+    fun `reply count label abbreviates thousands`() {
+        assertEquals("57", replyCountLabel(57))
+        assertEquals("999", replyCountLabel(999))
+        assertEquals("1k", replyCountLabel(1_234))
+    }
+
+    @Test
+    fun `reply heat rises with count`() {
+        assertEquals(Futaba.Faded, replyHeatColor(0))
+        assertEquals(Futaba.Name, replyHeatColor(9))
+        assertEquals(Futaba.Heat, replyHeatColor(10))
+        assertEquals(Futaba.Subject, replyHeatColor(100))
+    }
+
     @Test
     fun `card content keeps unique preview videos in order`() {
         val firstVideo = Paragraph.VideoInfo("https://example.com/first.mp4")
