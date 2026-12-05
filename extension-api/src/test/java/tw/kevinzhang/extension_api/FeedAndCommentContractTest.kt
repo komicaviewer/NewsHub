@@ -7,6 +7,7 @@ import tw.kevinzhang.extension_api.model.Board
 import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
 import tw.kevinzhang.extension_api.model.CommentPage
+import tw.kevinzhang.extension_api.model.CommentReaction
 import tw.kevinzhang.extension_api.model.Post
 import tw.kevinzhang.extension_api.model.ThreadFeedFilter
 import tw.kevinzhang.extension_api.model.ThreadFeedFilterOption
@@ -50,6 +51,16 @@ class FeedAndCommentContractTest {
         assertEquals("parent", decoded.comments.single().parentId)
         assertEquals("opaque-more-token", decoded.continuations.single().token)
         assertTrue(decoded.hasMore)
+    }
+
+    @Test fun `comment reaction round trips and stays absent for older extensions`() {
+        val comment = Comment("push", "reader", 123L, emptyList(), reaction = CommentReaction.DOWN)
+
+        val encoded = ExtensionWireJson.encode(comment)
+        assertEquals(CommentReaction.DOWN, ExtensionWireJson.decode<Comment>(encoded).reaction)
+
+        val legacy: Comment = ExtensionWireJson.decode(encoded.replace(""","reaction":"DOWN"""", ""))
+        assertEquals(null, legacy.reaction)
     }
 
     @Test fun `post comment continuations round trip and stay absent for older extensions`() {
