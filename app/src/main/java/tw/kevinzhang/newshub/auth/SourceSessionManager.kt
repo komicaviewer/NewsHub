@@ -22,6 +22,7 @@ import tw.kevinzhang.extension_api.model.WebPageRequest
 import tw.kevinzhang.extension_api.AuthSpec
 import tw.kevinzhang.extension_api.HostBrokerProvider
 import tw.kevinzhang.extension_api.IHostBroker
+import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.SourceIdentity
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
@@ -123,8 +124,13 @@ class SourceSessionManager @Inject constructor(
         session(sourceId).setState(AuthState.SignedOut)
     }
 
-    fun markExpired(sourceId: String) {
-        boardContexts.suspendContext(sourceId)
+    /**
+     * [keepAnonymousCatalog] lets an optional-login Source browse its catalog anonymously again
+     * (see [resumeAnonymousCatalogs]). Pass false when the catalog itself was refused, so a
+     * Source whose catalog requires a session is not retried in a loop.
+     */
+    fun markExpired(sourceId: String, keepAnonymousCatalog: Boolean = true) {
+        if (keepAnonymousCatalog) boardContexts.suspendForExpiredAuth(sourceId) else boardContexts.suspendContext(sourceId)
         invalidateSourceCapabilities(sourceId)
         session(sourceId).setState(AuthState.Expired)
     }
@@ -198,6 +204,15 @@ class SourceSessionManager @Inject constructor(
     }
 
     fun invalidateCatalogContext(sourceId: String) { boardContexts.suspendContext(sourceId) }
+
+    /**
+     * An expired session on a Source that does not need login only loses the signed-in catalog:
+     * the anonymous catalog stays browsable under a fresh generation, while the state remains
+     * Expired so the user can sign in again.
+     */
+    fun resumeAnonymousCatalogs(sources: List<Source>) {
+        sources.filterNot(Source::needsLogin).forEach { boardContexts.resumeAfterAuthExpiry(it.id) }
+    }
 
     private fun session(sourceId: String): SourceSession = synchronized(sessions) {
         val storageKey = sourceIdentities[sourceId] ?: sourceId

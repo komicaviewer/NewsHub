@@ -56,7 +56,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +77,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import tw.kevinzhang.newshub.ui.component.gallery.youTubeThumbnailUrl
+import tw.kevinzhang.newshub.ui.component.gallery.youTubeVideoId
 import tw.kevinzhang.newshub.ui.theme.Futaba
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
@@ -92,6 +98,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
+import tw.kevinzhang.extension_api.model.CommentSide
 import tw.kevinzhang.extension_api.model.CommentReaction
 import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Post
@@ -111,7 +118,6 @@ import tw.kevinzhang.newshub.ui.component.ExternalLinkChooserDialog
 import tw.kevinzhang.newshub.ui.component.LINK_COPIED_MESSAGE
 import tw.kevinzhang.newshub.ui.component.openExternalLink
 import tw.kevinzhang.newshub.ui.component.gallery.PostGallery
-import tw.kevinzhang.newshub.ui.component.swipeToGoBack
 
 private const val HIGHLIGHT_DURATION_MS = 1500
 
@@ -141,6 +147,8 @@ fun ThreadDetailScreen(
     val isSaved by viewModel.isSaved.collectAsStateWithLifecycle()
     val isSavingScreenshots by viewModel.isSavingScreenshots.collectAsStateWithLifecycle()
     val authenticationRequiredNotice by viewModel.authenticationRequiredNotice.collectAsStateWithLifecycle()
+    val novelMode by viewModel.novelMode.collectAsStateWithLifecycle()
+    val readingPreferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val context = LocalContext.current
@@ -190,6 +198,23 @@ fun ThreadDetailScreen(
     var galleryRequest by remember { mutableStateOf<GalleryRequest?>(null) }
     var highlightedPostId by remember { mutableStateOf<String?>(null) }
     var preferencesMenuExpanded by remember { mutableStateOf(false) }
+    val novelActive = novelMode && thread != null
+    val novelPalette = readingPreferences.novelTheme.palette
+    val novelListState = rememberLazyListState()
+    var novelControlsVisible by remember(novelActive) { mutableStateOf(false) }
+    val novelReading = remember(thread?.posts, novelActive) {
+        if (novelActive) buildNovelReading(thread?.posts.orEmpty()) else null
+    }
+    // Back leaves the novel reader for the regular thread view before it leaves the thread.
+    val navigateBack: () -> Unit = {
+        if (novelActive) viewModel.setNovelMode(false) else onNavigateUp()
+    }
+    BackHandler(enabled = novelActive && galleryRequest == null) { viewModel.setNovelMode(false) }
+    NovelSystemBars(
+        active = novelActive,
+        hidden = novelActive && !novelControlsVisible,
+        lightBars = !readingPreferences.novelTheme.isDark,
+    )
 
     val displayedPosts = remember(thread?.posts, replyDisplayMode) {
         val posts = thread?.posts.orEmpty()
@@ -298,246 +323,275 @@ fun ThreadDetailScreen(
         }
     }
 
-    Box(modifier = Modifier
-        .fillMaxSize()
-        .swipeToGoBack(onNavigateUp)) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = sourceBoardLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Futaba.Ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateUp) {
-                            Icon(
-                                imageVector = Icons.Outlined.ArrowBack,
-                                contentDescription = "Back",
-                            )
-                        }
-                    },
-                    actions = {
-                        if (isSavingScreenshots) {
-                            Box(
-                                modifier = Modifier.size(48.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            }
-                        } else {
-                            IconButton(
-                                onClick = { viewModel.requestToggleSave() },
-                                enabled = !isLoading,
-                            ) {
-                                Icon(
-                                    imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                    contentDescription = if (isSaved) "取消收藏" else "收藏貼文",
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { openChooserVisible = true },
-                            enabled = thread != null && !isLoading,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.OpenInBrowser,
-                                contentDescription = "開啟原文",
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { preferencesMenuExpanded = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "閱讀顯示設定",
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = preferencesMenuExpanded,
-                                onDismissRequest = { preferencesMenuExpanded = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("時間序＋脈絡跳轉") },
-                                    leadingIcon = {
-                                        if (replyDisplayMode == ReplyDisplayMode.CONTEXTUAL) {
-                                            Icon(Icons.Default.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.setReplyDisplayMode(ReplyDisplayMode.CONTEXTUAL)
-                                        preferencesMenuExpanded = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("FB留言風格") },
-                                    leadingIcon = {
-                                        if (replyDisplayMode == ReplyDisplayMode.NESTED) {
-                                            Icon(Icons.Default.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.setReplyDisplayMode(ReplyDisplayMode.NESTED)
-                                        preferencesMenuExpanded = false
-                                    },
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("滑過貼文才算已讀") },
-                                    leadingIcon = {
-                                        if (readTrackingMode == ReadTrackingMode.POST_VISIBLE) {
-                                            Icon(Icons.Default.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.setReadTrackingMode(ReadTrackingMode.POST_VISIBLE)
-                                        preferencesMenuExpanded = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("進入串就算已讀") },
-                                    leadingIcon = {
-                                        if (readTrackingMode == ReadTrackingMode.THREAD_OPENED) {
-                                            Icon(Icons.Default.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.setReadTrackingMode(ReadTrackingMode.THREAD_OPENED)
-                                        preferencesMenuExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
+    val threadTopBar: @Composable (NovelPalette?) -> Unit = { palette ->
+        TopAppBar(
+            colors = palette?.let {
+                TopAppBarDefaults.topAppBarColors(
+                    containerColor = it.chrome,
+                    titleContentColor = it.ink,
+                    navigationIconContentColor = it.ink,
+                    actionIconContentColor = it.ink,
+                )
+            } ?: TopAppBarDefaults.topAppBarColors(),
+            title = {
+                Text(
+                    text = sourceBoardLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette?.ink ?: Futaba.Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             },
+            navigationIcon = {
+                IconButton(onClick = navigateBack) {
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                    )
+                }
+            },
+            actions = {
+                if (isSavingScreenshots) {
+                    Box(
+                        modifier = Modifier.size(48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = { viewModel.requestToggleSave() },
+                        enabled = !isLoading,
+                    ) {
+                        Icon(
+                            imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = if (isSaved) "取消收藏" else "收藏貼文",
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { openChooserVisible = true },
+                    enabled = thread != null && !isLoading,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.OpenInBrowser,
+                        contentDescription = "開啟原文",
+                    )
+                }
+                Box {
+                    IconButton(onClick = { preferencesMenuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "閱讀顯示設定",
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = preferencesMenuExpanded,
+                        onDismissRequest = { preferencesMenuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("小說模式") },
+                            leadingIcon = {
+                                if (novelMode) Icon(Icons.Default.Check, contentDescription = null)
+                            },
+                            onClick = {
+                                viewModel.setNovelMode(!novelMode)
+                                preferencesMenuExpanded = false
+                            },
+                        )
+                        HorizontalDivider()
+                        if (!novelMode) {
+                            DropdownMenuItem(
+                                text = { Text("時間序＋脈絡跳轉") },
+                                leadingIcon = {
+                                    if (replyDisplayMode == ReplyDisplayMode.CONTEXTUAL) {
+                                        Icon(Icons.Default.Check, contentDescription = null)
+                                    }
+                                },
+                                onClick = {
+                                    viewModel.setReplyDisplayMode(ReplyDisplayMode.CONTEXTUAL)
+                                    preferencesMenuExpanded = false
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("FB留言風格") },
+                                leadingIcon = {
+                                    if (replyDisplayMode == ReplyDisplayMode.NESTED) {
+                                        Icon(Icons.Default.Check, contentDescription = null)
+                                    }
+                                },
+                                onClick = {
+                                    viewModel.setReplyDisplayMode(ReplyDisplayMode.NESTED)
+                                    preferencesMenuExpanded = false
+                                },
+                            )
+                            HorizontalDivider()
+                        }
+                        DropdownMenuItem(
+                            text = { Text("滑過貼文才算已讀") },
+                            leadingIcon = {
+                                if (readTrackingMode == ReadTrackingMode.POST_VISIBLE) {
+                                    Icon(Icons.Default.Check, contentDescription = null)
+                                }
+                            },
+                            onClick = {
+                                viewModel.setReadTrackingMode(ReadTrackingMode.POST_VISIBLE)
+                                preferencesMenuExpanded = false
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("進入串就算已讀") },
+                            leadingIcon = {
+                                if (readTrackingMode == ReadTrackingMode.THREAD_OPENED) {
+                                    Icon(Icons.Default.Check, contentDescription = null)
+                                }
+                            },
+                            onClick = {
+                                viewModel.setReadTrackingMode(ReadTrackingMode.THREAD_OPENED)
+                                preferencesMenuExpanded = false
+                            },
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                if (!novelActive) threadTopBar(null)
+            },
+            containerColor = if (novelActive) novelPalette.page else MaterialTheme.colorScheme.background,
+            contentWindowInsets = if (novelActive) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { padding ->
+            if (novelActive && novelReading != null) {
+                NovelReader(
+                    reading = novelReading,
+                    threadTitle = thread?.title,
+                    theme = readingPreferences.novelTheme,
+                    fontSize = readingPreferences.novelFontSize,
+                    readPostIds = readPostIds,
+                    paging = threadPaging,
+                    isRefreshing = isLoading,
+                    alwaysUseRawImage = alwaysUseRawImage,
+                    listState = novelListState,
+                    controlsVisible = novelControlsVisible,
+                    onToggleControls = { novelControlsVisible = !novelControlsVisible },
+                    onThemeChange = viewModel::setNovelTheme,
+                    onFontSizeChange = viewModel::setNovelFontSize,
+                    onLoadMore = viewModel::loadMorePosts,
+                    onSectionReached = { postId ->
+                        if (readTrackingMode == ReadTrackingMode.POST_VISIBLE) viewModel.markPostRead(postId)
+                    },
+                    onMediaClick = { postId, index -> galleryRequest = GalleryRequest(postId, index) },
+                    onReplyToClick = onReplyToClick,
+                    topBar = { threadTopBar(novelPalette) },
+                )
+            } else {
+                PullToRefreshBox(
+                    isRefreshing = isLoading,
+                    onRefresh = { viewModel.refresh() },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                ) {
 
-            PullToRefreshBox(
-                isRefreshing = isLoading,
-                onRefresh = { viewModel.refresh() },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            ) {
-
-                Box(modifier = Modifier.fillMaxSize()) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 840.dp)
-                            .align(Alignment.TopCenter),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                    ) {
-                        val hasErrorNotice = loadError != null && thread != null
-                        if (hasErrorNotice) {
-                            item(key = "refresh-error") {
-                                ErrorNotice(message = loadError.orEmpty(), onRetry = viewModel::refresh)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 840.dp)
+                                .align(Alignment.TopCenter),
+                            contentPadding = PaddingValues(bottom = 16.dp),
+                        ) {
+                            val hasErrorNotice = loadError != null && thread != null
+                            if (hasErrorNotice) {
+                                item(key = "refresh-error") {
+                                    ErrorNotice(message = loadError.orEmpty(), onRetry = viewModel::refresh)
+                                }
                             }
-                        }
-                        itemsIndexed(
-                            listEntries,
-                            key = { _, entry -> entry.key },
-                            contentType = { _, entry -> entry.contentType },
-                        ) { index, entry ->
-                            val threadedPost = entry.post
-                            val post = threadedPost.post
-                            val isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id
-                            val groupModifier = if (entry.startsGroup && (index > 0 || hasErrorNotice)) {
-                                Modifier.padding(top = PostSpacing)
-                            } else {
-                                Modifier
-                            }
-                            when (entry) {
-                                is ThreadListEntry.PostEntry -> ExtPostCard(
-                                    modifier = groupModifier,
-                                    post = post,
-                                    title = thread?.title,
-                                    actualDepth = threadedPost.actualDepth,
-                                    visualDepth = threadedPost.visualDepth,
-                                    nextVisualDepth = threadedPost.nextVisualDepth,
-                                    endsGroup = entry.endsGroup,
-                                    isOriginalPost = isOriginalPost,
-                                    isRead = post.id in readPostIds,
-                                    isHighlighted = post.id == highlightedPostId,
-                                    onHighlightDone = {
-                                        if (post.id == highlightedPostId) highlightedPostId = null
-                                    },
-                                    alwaysUseRawImage = alwaysUseRawImage,
-                                    onShowReplies = { repliesDialogForPostId = post.id },
-                                    onReplyToClick = onReplyToClick,
-                                    onMediaClick = { startIndex ->
-                                        galleryRequest = GalleryRequest(post.id, startIndex)
-                                    },
-                                )
-
-                                is ThreadListEntry.CommentEntry -> PostCommentBlock(
-                                    threadedPost = threadedPost,
-                                    isOriginalPost = isOriginalPost,
-                                    endsGroup = entry.endsGroup,
-                                ) {
-                                    CommentRowView(
-                                        row = entry.row,
-                                        isLoading = entry.row is CommentRow.More &&
-                                            entry.row.continuation.token in
-                                            commentStates[post.id]?.loadingContinuationTokens.orEmpty(),
+                            itemsIndexed(
+                                listEntries,
+                                key = { _, entry -> entry.key },
+                                contentType = { _, entry -> entry.contentType },
+                            ) { index, entry ->
+                                val threadedPost = entry.post
+                                val post = threadedPost.post
+                                val isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id
+                                val groupModifier = if (entry.startsGroup && (index > 0 || hasErrorNotice)) {
+                                    Modifier.padding(top = PostSpacing)
+                                } else {
+                                    Modifier
+                                }
+                                when (entry) {
+                                    is ThreadListEntry.PostEntry -> ExtPostCard(
+                                        modifier = groupModifier,
+                                        post = post,
+                                        title = thread?.title,
+                                        actualDepth = threadedPost.actualDepth,
+                                        visualDepth = threadedPost.visualDepth,
+                                        nextVisualDepth = threadedPost.nextVisualDepth,
+                                        endsGroup = entry.endsGroup,
+                                        isOriginalPost = isOriginalPost,
+                                        isRead = post.id in readPostIds,
+                                        isHighlighted = post.id == highlightedPostId,
+                                        onHighlightDone = {
+                                            if (post.id == highlightedPostId) highlightedPostId = null
+                                        },
                                         alwaysUseRawImage = alwaysUseRawImage,
-                                        onLoadContinuation = { continuation ->
-                                            viewModel.loadCommentContinuation(post.id, continuation)
+                                        onShowReplies = { repliesDialogForPostId = post.id },
+                                        onReplyToClick = onReplyToClick,
+                                        onMediaClick = { startIndex ->
+                                            galleryRequest = GalleryRequest(post.id, startIndex)
                                         },
                                     )
-                                }
 
-                                is ThreadListEntry.LoadMoreEntry -> PostCommentBlock(
-                                    threadedPost = threadedPost,
-                                    isOriginalPost = isOriginalPost,
-                                    endsGroup = entry.endsGroup,
-                                ) {
-                                    if (entry.isLoading) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .padding(top = 4.dp),
-                                            strokeWidth = 2.dp,
+                                    is ThreadListEntry.CommentEntry -> PostCommentBlock(
+                                        threadedPost = threadedPost,
+                                        isOriginalPost = isOriginalPost,
+                                        endsGroup = entry.endsGroup,
+                                    ) {
+                                        CommentRowView(
+                                            row = entry.row,
+                                            isLoading = entry.row is CommentRow.More &&
+                                                entry.row.continuation.token in
+                                                commentStates[post.id]?.loadingContinuationTokens.orEmpty(),
+                                            alwaysUseRawImage = alwaysUseRawImage,
+                                            onLoadContinuation = { continuation ->
+                                                viewModel.loadCommentContinuation(post.id, continuation)
+                                            },
                                         )
-                                    } else {
-                                        TextButton(
-                                            onClick = { viewModel.loadMoreComments(post.id) },
-                                            contentPadding = PaddingValues(0.dp),
-                                        ) { LabelSmallText(text = "載入更多留言") }
                                     }
                                 }
                             }
-                        }
-                        if (thread != null) {
-                            item(key = "thread-footer") {
-                                ThreadPagingFooter(
-                                    modifier = Modifier.padding(top = PostSpacing),
-                                    paging = threadPaging,
-                                    isRefreshing = isLoading,
-                                    onLoadMore = viewModel::loadMorePosts,
-                                )
+                            if (thread != null) {
+                                item(key = "thread-footer") {
+                                    ThreadPagingFooter(
+                                        modifier = Modifier.padding(top = PostSpacing),
+                                        paging = threadPaging,
+                                        isRefreshing = isLoading,
+                                        onLoadMore = viewModel::loadMorePosts,
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    when {
-                        thread == null && isLoading -> CircularProgressIndicator(
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                        thread == null && loadError != null -> ErrorState(
-                            message = loadError.orEmpty(),
-                            onRetry = viewModel::refresh,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
+                        when {
+                            thread == null && isLoading -> CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                            thread == null && loadError != null -> ErrorState(
+                                message = loadError.orEmpty(),
+                                onRetry = viewModel::refresh,
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        }
                     }
                 }
             }
@@ -728,7 +782,7 @@ private fun QuotePreviewContent(post: Post, alwaysUseRawImage: Boolean) {
         post.content.firstNotNullOfOrNull { paragraph ->
             when (paragraph) {
                 is Paragraph.ImageInfo -> if (alwaysUseRawImage) paragraph.raw else paragraph.thumb ?: paragraph.raw
-                is Paragraph.VideoInfo -> paragraph.url
+                is Paragraph.VideoInfo -> paragraph.youTubeVideoId?.let(::youTubeThumbnailUrl) ?: paragraph.url
                 else -> null
             }
         }
@@ -853,13 +907,6 @@ internal sealed interface ThreadListEntry {
         override val contentType get() = "comment"
         override val startsGroup get() = false
     }
-
-    data class LoadMoreEntry(override val post: ThreadedPost, val isLoading: Boolean) : ThreadListEntry {
-        override val key get() = "more-comments\u0000${post.post.id}"
-        override val contentType get() = "more-comments"
-        override val startsGroup get() = false
-        override val endsGroup get() = true
-    }
 }
 
 /** A comment forest flattened so each comment is its own lazy item. */
@@ -898,19 +945,16 @@ internal fun buildThreadListEntries(
         val rows = state?.let {
             flattenCommentForest(buildCommentForest(it.visibleComments, it.continuations))
         }.orEmpty()
-        val footer = state?.takeIf { it.isLoading || it.hasMore }
-        val hasFooter = footer != null
-        add(ThreadListEntry.PostEntry(threadedPost, endsGroup = rows.isEmpty() && !hasFooter))
+        add(ThreadListEntry.PostEntry(threadedPost, endsGroup = rows.isEmpty()))
         rows.forEachIndexed { index, row ->
             add(
                 ThreadListEntry.CommentEntry(
                     post = threadedPost,
                     row = row,
-                    endsGroup = index == rows.lastIndex && !hasFooter,
+                    endsGroup = index == rows.lastIndex,
                 ),
             )
         }
-        if (footer != null) add(ThreadListEntry.LoadMoreEntry(threadedPost, isLoading = footer.isLoading))
     }
 }
 
@@ -923,7 +967,11 @@ internal sealed interface CommentForestItem {
     data class More(val continuation: CommentContinuation) : CommentForestItem
 }
 
-/** Builds a stable forest while keeping malformed missing-parent/cyclic comments visible. */
+/**
+ * Builds a stable forest while keeping malformed missing-parent/cyclic comments visible. Each
+ * continuation sits in its level next to its anchor: above it for BEFORE, after its whole subtree
+ * for AFTER; with no anchor in that level, at the level's start or end.
+ */
 internal fun buildCommentForest(
     comments: List<Comment>,
     continuations: List<CommentContinuation>,
@@ -938,31 +986,59 @@ internal fun buildCommentForest(
     val emitted = mutableSetOf<String>()
     val visiting = mutableSetOf<String>()
 
-    fun node(comment: Comment): CommentForestItem.Node {
+    fun MutableList<CommentForestItem>.addLevel(
+        level: List<Comment>,
+        levelContinuations: List<CommentContinuation>,
+        node: (Comment) -> CommentForestItem.Node?,
+        trailing: MutableList<CommentForestItem>.() -> Unit = {},
+    ) {
+        val levelIds = level.mapTo(mutableSetOf(), Comment::id)
+        val (anchored, edge) = levelContinuations.partition { it.anchorCommentId in levelIds }
+        fun more(items: List<CommentContinuation>, side: CommentSide) =
+            items.filter { it.side == side }.forEach { add(CommentForestItem.More(it)) }
+
+        more(edge, CommentSide.BEFORE)
+        level.forEach { comment ->
+            val here = anchored.filter { it.anchorCommentId == comment.id }
+            more(here, CommentSide.BEFORE)
+            node(comment)?.let(::add)
+            more(here, CommentSide.AFTER)
+        }
+        trailing()
+        more(edge, CommentSide.AFTER)
+    }
+
+    fun node(comment: Comment): CommentForestItem.Node? {
+        if (comment.id in emitted) return null
         if (!visiting.add(comment.id)) {
             emitted += comment.id
             return CommentForestItem.Node(comment.copy(parentId = null), emptyList())
         }
         emitted += comment.id
         val children = buildList {
-            childrenByParent[comment.id].orEmpty().forEach { child ->
-                if (child.id !in emitted) add(node(child))
-            }
-            continuationsByParent[comment.id].orEmpty().forEach { add(CommentForestItem.More(it)) }
+            addLevel(childrenByParent[comment.id].orEmpty(), continuationsByParent[comment.id].orEmpty(), ::node)
         }
         visiting -= comment.id
         return CommentForestItem.Node(comment, children)
     }
 
     return buildList {
-        childrenByParent[null].orEmpty().forEach { root ->
-            if (root.id !in emitted) add(node(root))
+        addLevel(childrenByParent[null].orEmpty(), continuationsByParent[null].orEmpty(), ::node) {
+            commentsById.values.forEach { orphanOrCycle ->
+                if (orphanOrCycle.id !in emitted) node(orphanOrCycle.copy(parentId = null))?.let(::add)
+            }
         }
-        commentsById.values.forEach { orphanOrCycle ->
-            if (orphanOrCycle.id !in emitted) add(node(orphanOrCycle.copy(parentId = null)))
-        }
-        continuationsByParent[null].orEmpty().forEach { add(CommentForestItem.More(it)) }
     }
+}
+
+internal fun continuationLabel(continuation: CommentContinuation, isRoot: Boolean): String {
+    val text = when {
+        isRoot && continuation.side == CommentSide.BEFORE -> "載入較早留言"
+        isRoot -> "載入較新留言"
+        continuation.side == CommentSide.BEFORE -> "載入較早回覆"
+        else -> "載入更多回覆"
+    }
+    return continuation.remainingCount?.let { "$text（$it）" } ?: text
 }
 
 /** Lays out a flattened comment with the same rails and offsets as a nested branch. */
@@ -995,10 +1071,7 @@ private fun CommentRowView(
                         onClick = { onLoadContinuation(row.continuation) },
                         contentPadding = PaddingValues(0.dp),
                     ) {
-                        val remaining = row.continuation.remainingCount
-                        LabelSmallText(
-                            text = remaining?.let { "載入更多回覆（$it）" } ?: "載入更多回覆",
-                        )
+                        LabelSmallText(text = continuationLabel(row.continuation, isRoot = row.depth == 0))
                     }
                 }
             }

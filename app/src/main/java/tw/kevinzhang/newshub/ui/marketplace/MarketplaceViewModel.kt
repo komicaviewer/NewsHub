@@ -7,12 +7,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import tw.kevinzhang.extension_loader.ExtensionManager
+import tw.kevinzhang.extension_loader.LocalExtension
 import tw.kevinzhang.marketplace.MarketplaceRepository
 import tw.kevinzhang.marketplace.RepositoryAccessRequiredException
 import tw.kevinzhang.marketplace.RepositoryDomain
@@ -30,6 +32,19 @@ data class RepoGroup(
     val metadata: RepoMetadata,
     val extensions: List<ExtensionInfo>,
 )
+
+/**
+ * Installed packages that no remote index lists; those already show inside their repository group.
+ * A refresh clears the groups before fetching, so until some arrive nothing counts as local-only.
+ */
+internal fun localOnly(local: List<LocalExtension>, groups: List<RepoGroup>, loading: Boolean): List<LocalExtension> {
+    if (loading && groups.isEmpty()) return emptyList()
+    val listed = groups.flatMapTo(mutableSetOf()) { group -> group.extensions.map(ExtensionInfo::id) }
+    return local.filterNot { it.pkgName in listed }
+}
+
+internal fun showsEmptyState(local: List<LocalExtension>, groups: List<RepoGroup>): Boolean =
+    local.isEmpty() && groups.isEmpty()
 
 @HiltViewModel
 class MarketplaceViewModel @Inject constructor(
@@ -51,12 +66,16 @@ class MarketplaceViewModel @Inject constructor(
     private val _repoGroups = MutableStateFlow<List<RepoGroup>>(emptyList())
     val repoGroups = _repoGroups.asStateFlow()
 
+
     /** pkg → install step */
     private val _installSteps = MutableStateFlow<Map<String, InstallStep>>(emptyMap())
     val installSteps = _installSteps.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading = _isLoading.asStateFlow()
+
+    val localExtensions = combine(extensionManager.localExtensions, _repoGroups, _isLoading, ::localOnly)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()

@@ -16,6 +16,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import tw.kevinzhang.data.CollectionRepositoryImpl
 import tw.kevinzhang.data.SavedPostAssetStore
@@ -33,7 +34,7 @@ class CollectionDatabaseMigrationTest {
     }
 
     @Test
-    fun version1MigratesTo9WithoutLosingCollections() {
+    fun version1MigratesToLatestWithoutLosingCollections() {
         createLegacyDatabase(1) { db ->
             createVersion1Tables(db)
             db.execSQL("INSERT INTO collections VALUES ('collection', 'News', 3)")
@@ -63,7 +64,7 @@ class CollectionDatabaseMigrationTest {
     }
 
     @Test
-    fun version4MigratesTo9WithoutInterpretingAbsoluteScreenshotPaths() {
+    fun version4MigratesToLatestWithoutInterpretingAbsoluteScreenshotPaths() {
         createLegacyDatabase(4) { db ->
             createVersion1Tables(db)
             addVersion2Columns(db)
@@ -99,7 +100,7 @@ class CollectionDatabaseMigrationTest {
     }
 
     @Test
-    fun versions2_5And6AllReachVersion9WithoutDestructiveFallback() {
+    fun versions2_5And6AllReachLatestVersionWithoutDestructiveFallback() {
         listOf(2, 5, 6).forEach { version ->
             database?.close()
             database = null
@@ -115,7 +116,7 @@ class CollectionDatabaseMigrationTest {
             val migrated = openCurrentDatabase()
             migrated.openHelper.readableDatabase.query("PRAGMA user_version").use { cursor ->
                 cursor.moveToFirst()
-                assertEquals(9, cursor.getInt(0))
+                assertEquals(LATEST_VERSION, cursor.getInt(0))
             }
             migrated.openHelper.readableDatabase.query("SELECT COUNT(*) FROM collections").use { cursor ->
                 cursor.moveToFirst()
@@ -248,6 +249,26 @@ class CollectionDatabaseMigrationTest {
             }
         }
         migrated.query("PRAGMA foreign_key_check").use { cursor -> assertEquals(0, cursor.count) }
+    }
+
+    @Test
+    fun version9MigrationAddsThreadNovelModesScopedToSourceIdentity() = runBlocking {
+        createVersion8DatabaseWithCanonicalRows()
+        val db = openCurrentDatabase()
+        val sourceKey = db.openHelper.readableDatabase
+            .query("SELECT sourceKey FROM source_identities WHERE resolution = 'OFFICIAL'")
+            .use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                cursor.getString(0)
+            }
+        val dao = db.threadNovelModeDao()
+
+        assertFalse(dao.observeEnabled(sourceKey, "thread-0").first())
+        dao.upsert(ThreadNovelModeEntity(sourceKey, "thread-0", enabledAt = 1))
+        assertTrue(dao.observeEnabled(sourceKey, "thread-0").first())
+        assertFalse(dao.observeEnabled(sourceKey, "thread-1").first())
+        dao.delete(sourceKey, "thread-0")
+        assertFalse(dao.observeEnabled(sourceKey, "thread-0").first())
     }
 
     @Test
@@ -495,5 +516,6 @@ class CollectionDatabaseMigrationTest {
 
     private companion object {
         const val TEST_DB = "collection-migration-test.db"
+        const val LATEST_VERSION = 10
     }
 }

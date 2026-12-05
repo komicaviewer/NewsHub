@@ -47,7 +47,6 @@ class BoardsViewModelCancellationTest {
             override val language = "en"
             override val version = 1
             override val iconUrl: String? = null
-            override val supportsCommentPagination = false
             override val alwaysUseRawImage = false
             override val needsLogin = false
 
@@ -87,7 +86,6 @@ class BoardsViewModelCancellationTest {
         override val language = "en"
         override val version = 1
         override val iconUrl: String? = null
-        override val supportsCommentPagination = false
         override val alwaysUseRawImage = false
         override val needsLogin = false
         override suspend fun getBoardPage(request: BoardPageRequest): BoardPage = throw error
@@ -102,7 +100,6 @@ class BoardsViewModelCancellationTest {
             override val language = "en"
             override val version = 1
             override val iconUrl: String? = null
-            override val supportsCommentPagination = false
             override val alwaysUseRawImage = false
             override val needsLogin = true
             override val authSpec = AuthSpec.OAuth("reddit", "reddit-installed", setOf("read"))

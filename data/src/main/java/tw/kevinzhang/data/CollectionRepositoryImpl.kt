@@ -17,6 +17,7 @@ import tw.kevinzhang.data.domain.SavedPostRecord
 import tw.kevinzhang.data.domain.SourceIdentityDao
 import tw.kevinzhang.data.domain.SourceIdentityEntity
 import tw.kevinzhang.data.domain.SourceResolution
+import tw.kevinzhang.data.domain.ThreadNovelModeEntity
 import tw.kevinzhang.extension_api.SourceIdentity
 import tw.kevinzhang.extension_api.model.ThreadSummary
 import java.util.UUID
@@ -27,7 +28,11 @@ class CollectionRepositoryImpl @Inject constructor(
     private val db: CollectionDatabase,
     private val savedPostAssetStore: SavedPostAssetStore,
     private val sourceIdentityDao: SourceIdentityDao,
-) : CollectionRepository, ReadingHistoryRepository, SavedPostRepository, SourceIdentityRepository {
+) : CollectionRepository,
+    ReadingHistoryRepository,
+    SavedPostRepository,
+    SourceIdentityRepository,
+    ThreadNovelModeRepository {
 
     override fun observeCollections(): Flow<List<CollectionEntity>> = dao.observeAll()
 
@@ -159,6 +164,24 @@ class CollectionRepositoryImpl @Inject constructor(
                 )
             }
         )
+    }
+
+    override fun observeNovelMode(sourceKey: String, threadId: String): Flow<Boolean> =
+        db.threadNovelModeDao().observeEnabled(sourceKey, threadId)
+
+    override suspend fun setNovelMode(sourceKey: String, threadId: String, enabled: Boolean) {
+        if (enabled) {
+            requireOnlineIdentity(sourceKey)
+            db.threadNovelModeDao().upsert(
+                ThreadNovelModeEntity(
+                    sourceKey = sourceKey,
+                    threadId = threadId,
+                    enabledAt = System.currentTimeMillis(),
+                )
+            )
+        } else {
+            db.threadNovelModeDao().delete(sourceKey, threadId)
+        }
     }
 
     override suspend fun clearHistory() {

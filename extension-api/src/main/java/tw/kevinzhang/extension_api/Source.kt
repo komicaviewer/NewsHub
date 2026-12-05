@@ -28,16 +28,6 @@ interface Source {
     val iconUrl: String?
 
     /**
-     * If true, the app calls [getComments] with page numbers and expects paginated results.
-     * The extension should return posts with empty [Post.comments] from [getThread].
-     *
-     * If false, the extension returns the comments its thread response already contains inside
-     * [Post.comments], and the app shows all of them at once. Comments that need another request
-     * are offered through [Post.commentContinuations] and loaded with [getCommentContinuation].
-     */
-    val supportsCommentPagination: Boolean
-
-    /**
      * If true, the app always displays the full-resolution [tw.kevinzhang.extension_api.model.Paragraph.ImageInfo.raw]
      * image instead of the thumbnail. Useful for sources where thumbnails are unavailable or
      * where the raw URL is already optimised for display.
@@ -112,12 +102,11 @@ interface Source {
     }
 
     /**
-     * Called only when [supportsCommentPagination] is true.
-     * [page] is 1-based.
+     * Loads comments represented by a source-issued opaque continuation. The thread response
+     * returns the comments it already contains inside [Post.comments], in display order, and
+     * offers the rest through [Post.commentContinuations]; the Host places each continuation by
+     * its [CommentContinuation.anchorCommentId] and [CommentContinuation.side].
      */
-    suspend fun getComments(post: Post, page: Int): CommentPage = CommentPage(emptyList(), false)
-
-    /** Loads comments represented by a source-issued opaque continuation. */
     suspend fun getCommentContinuation(post: Post, continuation: CommentContinuation): CommentPage =
         throw UnsupportedOperationException("This source does not support comment continuations")
 

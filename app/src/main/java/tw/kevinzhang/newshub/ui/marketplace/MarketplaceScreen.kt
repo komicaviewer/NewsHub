@@ -46,10 +46,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import tw.kevinzhang.extension_loader.LocalExtension
 import tw.kevinzhang.marketplace.data.AvailableSource
 import tw.kevinzhang.marketplace.data.ExtensionInfo
 import tw.kevinzhang.marketplace.data.InstallState
@@ -71,10 +73,12 @@ fun MarketplaceScreen(
     val repoGroups by viewModel.repoGroups.collectAsStateWithLifecycle()
     val installSteps by viewModel.installSteps.collectAsStateWithLifecycle()
     val installedPackageNames by viewModel.installedPackageNames.collectAsStateWithLifecycle()
+    val localExtensions by viewModel.localExtensions.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedInfo by remember { mutableStateOf<ExtensionInfo?>(null) }
+    var selectedLocalPkg by remember { mutableStateOf<String?>(null) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     LaunchedEffect(error) {
@@ -119,7 +123,23 @@ fun MarketplaceScreen(
             }
         }
 
-        if (isLoading && repoGroups.isEmpty()) {
+        val selectedLocal = selectedLocalPkg?.let { pkg -> localExtensions.firstOrNull { it.pkgName == pkg } }
+        selectedLocal?.let { local ->
+            ModalBottomSheet(
+                onDismissRequest = { selectedLocalPkg = null },
+                sheetState = sheetState,
+            ) {
+                LocalExtensionDetailSheet(
+                    extension = local,
+                    onUninstall = {
+                        selectedLocalPkg = null
+                        viewModel.uninstall(local.pkgName)
+                    },
+                )
+            }
+        }
+
+        if (isLoading && repoGroups.isEmpty() && localExtensions.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -129,7 +149,7 @@ fun MarketplaceScreen(
             return@Scaffold
         }
 
-        if (repoGroups.isEmpty()) {
+        if (showsEmptyState(localExtensions, repoGroups)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -154,6 +174,32 @@ fun MarketplaceScreen(
         }
 
         LazyColumn(contentPadding = innerPadding) {
+            if (localExtensions.isNotEmpty()) {
+                stickyHeader(key = "header_local") {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TitleMediumText(
+                                text = "來自本地",
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+                items(localExtensions, key = { "local_${it.pkgName}" }) { local ->
+                    LocalExtensionListItem(
+                        extension = local,
+                        onUninstall = { viewModel.uninstall(local.pkgName) },
+                        onClick = { selectedLocalPkg = local.pkgName },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 76.dp))
+                }
+            }
             repoGroups.forEach { group ->
                 stickyHeader(key = "header_${group.domain.id}") {
                     Surface(color = MaterialTheme.colorScheme.surface) {
@@ -289,6 +335,151 @@ private fun ExtensionListItem(
             else -> FilledTonalButton(onClick = onInstall) {
                 Text("安裝")
             }
+        }
+    }
+}
+
+@Composable
+private fun LocalExtensionIcon(name: String, size: Dp, cornerRadius: Dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = name.firstOrNull()?.toString() ?: "?",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun LocalExtensionListItem(
+    extension: LocalExtension,
+    onUninstall: () -> Unit,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .appClickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LocalExtensionIcon(extension.name, size = 48.dp, cornerRadius = 10.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = extension.name,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "v${extension.versionName}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            extension.quarantineReasons.firstOrNull()?.let { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        TextButton(
+            onClick = onUninstall,
+            colors = ButtonDefaults.textButtonColors(
+                contentColor = MaterialTheme.colorScheme.error,
+            ),
+        ) {
+            Text("解除")
+        }
+    }
+}
+
+@Composable
+private fun LocalExtensionDetailSheet(
+    extension: LocalExtension,
+    onUninstall: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        LocalExtensionIcon(extension.name, size = 72.dp, cornerRadius = 16.dp)
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(text = extension.name, style = MaterialTheme.typography.titleLarge)
+        Text(
+            text = extension.pkgName,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+        HorizontalDivider()
+        Spacer(modifier = Modifier.height(16.dp))
+
+        DetailRow(label = "版本", value = extension.versionName)
+
+        if (extension.sourceNames.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "包含來源（${extension.sourceNames.size}）",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            extension.sourceNames.forEach { sourceName ->
+                Text(
+                    text = sourceName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                )
+            }
+        }
+
+        if (extension.isQuarantined) {
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(12.dp))
+            extension.quarantineReasons.forEach { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+        Button(
+            onClick = onUninstall,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ),
+        ) {
+            Text("解除安裝")
         }
     }
 }

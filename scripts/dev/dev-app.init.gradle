@@ -1,5 +1,5 @@
-// Build the device dev App against the dev branch of the extension repository.
-def devRepositoryBaseUrl = 'https://raw.githubusercontent.com/komicaviewer/extensions/dev'
+// Build the device dev App against the main branch of the extension repository.
+def devRepositoryBaseUrl = 'https://raw.githubusercontent.com/komicaviewer/extensions/main'
 def devExtensionPackageSuffix = '.debug'
 
 // Project properties are snapshotted before init scripts run, so the dev values are exposed as

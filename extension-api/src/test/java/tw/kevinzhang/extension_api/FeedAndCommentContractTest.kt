@@ -8,6 +8,7 @@ import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
 import tw.kevinzhang.extension_api.model.CommentPage
 import tw.kevinzhang.extension_api.model.CommentReaction
+import tw.kevinzhang.extension_api.model.CommentSide
 import tw.kevinzhang.extension_api.model.Post
 import tw.kevinzhang.extension_api.model.ThreadFeedFilter
 import tw.kevinzhang.extension_api.model.ThreadFeedFilterOption
@@ -43,14 +44,30 @@ class FeedAndCommentContractTest {
     @Test fun `nested comment parent and continuation round trip on the wire`() {
         val page = CommentPage(
             comments = listOf(Comment("child", "reader", 123L, emptyList(), parentId = "parent")),
-            hasMore = true,
             continuations = listOf(CommentContinuation("opaque-more-token", "parent", 17)),
         )
 
         val decoded: CommentPage = ExtensionWireJson.decode(ExtensionWireJson.encode(page))
         assertEquals("parent", decoded.comments.single().parentId)
         assertEquals("opaque-more-token", decoded.continuations.single().token)
-        assertTrue(decoded.hasMore)
+    }
+
+    @Test fun `continuation anchor and side survive the wire`() {
+        val page = CommentPage(
+            comments = emptyList(),
+            continuations = listOf(
+                CommentContinuation("t", parentId = "p", anchorCommentId = "c7", side = CommentSide.BEFORE),
+            ),
+        )
+
+        val decoded = ExtensionWireJson.decode<CommentPage>(ExtensionWireJson.encode(page))
+        assertEquals("c7", decoded.continuations.single().anchorCommentId)
+        assertEquals(CommentSide.BEFORE, decoded.continuations.single().side)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `blank anchor is rejected`() {
+        CommentContinuation("t", anchorCommentId = " ")
     }
 
     @Test fun `comment reaction round trips and stays absent for older extensions`() {

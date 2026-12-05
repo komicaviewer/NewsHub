@@ -38,7 +38,6 @@ class ExtensionIsolationE2ETest {
         assertTrue(entryPoint.manager().quarantinedExtensions.value.isEmpty())
 
         val loadedSources = entryPoint.loader().sourcesFlow.value
-        assertTrue(loadedSources.none { it.supportsCommentPagination })
         assertTrue(loadedSources.any { it.alwaysUseRawImage })
         assertTrue(loadedSources.any { !it.alwaysUseRawImage })
         val authenticated = loadedSources.filterIsInstance<AuthenticatedSource>()

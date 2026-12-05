@@ -23,6 +23,7 @@ import tw.kevinzhang.data.ReadingHistoryRepository
 import tw.kevinzhang.data.SavedPostRepository
 import tw.kevinzhang.data.SavedPostAssetStore
 import tw.kevinzhang.data.SourceIdentityRepository
+import tw.kevinzhang.data.ThreadNovelModeRepository
 import tw.kevinzhang.data.domain.CanonicalSourceIdentities
 import tw.kevinzhang.data.domain.SourceResolution
 import tw.kevinzhang.data.domain.ParagraphListConverter
@@ -32,6 +33,7 @@ import tw.kevinzhang.extension_api.AuthenticationRequiredException
 import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
 import tw.kevinzhang.extension_api.model.CommentPage
+import tw.kevinzhang.extension_api.model.CommentSide
 import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Post
 import tw.kevinzhang.extension_api.model.Thread
@@ -39,7 +41,9 @@ import tw.kevinzhang.extension_api.model.ThreadPage
 import tw.kevinzhang.extension_api.model.ThreadPageMetadata
 import tw.kevinzhang.extension_api.model.ThreadSummary
 import tw.kevinzhang.extension_loader.ExtensionLoader
+import tw.kevinzhang.newshub.data.NovelTheme
 import tw.kevinzhang.newshub.data.PreferenceStore
+import tw.kevinzhang.newshub.data.ReadingPreferences
 import tw.kevinzhang.newshub.data.ReadTrackingMode
 import tw.kevinzhang.newshub.data.ReplyDisplayMode
 import tw.kevinzhang.newshub.auth.SourceSessionManager
@@ -48,8 +52,6 @@ import javax.inject.Inject
 
 data class CommentUiState(
     val visibleComments: List<Comment>,
-    val hasMore: Boolean,
-    val isLoading: Boolean = false,
     val continuations: List<CommentContinuation> = emptyList(),
     val loadingContinuationTokens: Set<String> = emptySet(),
 )
@@ -62,6 +64,7 @@ class ThreadDetailViewModel @Inject constructor(
     private val savedPostRepository: SavedPostRepository,
     private val savedPostAssetStore: SavedPostAssetStore,
     private val sourceIdentityRepository: SourceIdentityRepository,
+    private val novelModeRepository: ThreadNovelModeRepository,
     private val sessionManager: SourceSessionManager,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -114,6 +117,14 @@ class ThreadDetailViewModel @Inject constructor(
             ReadTrackingMode.POST_VISIBLE,
         )
 
+    val novelMode: StateFlow<Boolean> = novelModeRepository
+        .observeNovelMode(sourceKey, threadId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val readingPreferences: StateFlow<ReadingPreferences> = preferenceStore.observable
+        .map { it.readingPreferences }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingPreferences())
+
     val readPostIds: StateFlow<Set<String>> = historyRepository
         .observeReadPostIds(sourceKey, threadId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
@@ -146,9 +157,6 @@ class ThreadDetailViewModel @Inject constructor(
 
     private data class InternalCommentState(
         val visibleComments: List<Comment>,
-        val hasMore: Boolean,
-        val isLoading: Boolean = false,
-        val nextPage: Int = 2,
         val continuations: List<CommentContinuation> = emptyList(),
         val loadingContinuationTokens: Set<String> = emptySet(),
     )
@@ -159,8 +167,6 @@ class ThreadDetailViewModel @Inject constructor(
             states.mapValues { (_, v) ->
                 CommentUiState(
                     visibleComments = v.visibleComments,
-                    hasMore = v.hasMore,
-                    isLoading = v.isLoading,
                     continuations = v.continuations,
                     loadingContinuationTokens = v.loadingContinuationTokens,
                 )
@@ -249,7 +255,7 @@ class ThreadDetailViewModel @Inject constructor(
             val page = getThreadPage(source, pageToken = null)
             if (generation != threadLoadGeneration) return
             val thread = prepareThread(page, source)
-            val initialCommentStates = buildCommentStates(source, thread.posts)
+            val initialCommentStates = buildCommentStates(thread.posts)
             if (generation != threadLoadGeneration) return
             updateHistorySummary(thread, source)
             _thread.value = thread
@@ -304,7 +310,9 @@ class ThreadDetailViewModel @Inject constructor(
             // Extension-provided URLs remain inert until represented by a broker-issued handle.
             url = null,
             title = metadata?.title ?: threadTitle,
-            posts = page.posts.map { it.copy(sourceIconUrl = source.iconUrl) },
+            posts = page.posts.map {
+                it.copy(sourceIconUrl = source.iconUrl, content = it.content.collapseBlankTextParagraphs())
+            },
         )
     }
 
@@ -370,21 +378,10 @@ class ThreadDetailViewModel @Inject constructor(
                         current
                     }
                 }
-                try {
-                    initializeCommentStatesForNewPosts(
-                        source = source,
-                        posts = addedPosts,
-                        expectedGeneration = generation,
-                    )
-                } catch (_: AuthenticationRequiredException) {
-                    if (generation != threadLoadGeneration) return@launch
-                    _commentStates.update { states ->
-                        states + addedPosts
-                            .filter { it.id !in states }
-                            .associate { it.id to InternalCommentState(emptyList(), hasMore = false) }
-                    }
-                    sessionManager.notifyAuthenticationRequired(sourceId)
-                }
+                initializeCommentStatesForNewPosts(
+                    posts = addedPosts,
+                    expectedGeneration = generation,
+                )
                 if (generation == threadLoadGeneration) markLoadedPostsReadIfNeeded(addedPosts)
             } catch (_: AuthenticationRequiredException) {
                 if (generation == threadLoadGeneration) {
@@ -410,6 +407,18 @@ class ThreadDetailViewModel @Inject constructor(
 
     fun setReadTrackingMode(mode: ReadTrackingMode) {
         viewModelScope.launch { preferenceStore.setReadTrackingMode(mode) }
+    }
+
+    fun setNovelMode(enabled: Boolean) {
+        viewModelScope.launch { novelModeRepository.setNovelMode(sourceKey, threadId, enabled) }
+    }
+
+    fun setNovelTheme(theme: NovelTheme) {
+        viewModelScope.launch { preferenceStore.setNovelTheme(theme) }
+    }
+
+    fun setNovelFontSize(sizeSp: Int) {
+        viewModelScope.launch { preferenceStore.setNovelFontSize(sizeSp) }
     }
 
     fun markPostRead(postId: String) {
@@ -452,82 +461,26 @@ class ThreadDetailViewModel @Inject constructor(
         )
     }
 
-    private suspend fun initializeCommentStatesForNewPosts(
-        source: Source,
+    private fun initializeCommentStatesForNewPosts(
         posts: List<Post>,
         expectedGeneration: Long = threadLoadGeneration,
     ) {
         val newPosts = posts.filter { it.id !in _commentStates.value }
         if (newPosts.isEmpty()) return
-        val newStates = buildCommentStates(source, newPosts)
+        val newStates = buildCommentStates(newPosts)
         if (expectedGeneration != threadLoadGeneration) return
         _commentStates.update { existing ->
             existing + newStates.filterKeys { it !in existing }
         }
     }
 
-    private suspend fun buildCommentStates(
-        source: Source,
-        posts: List<Post>,
-    ): Map<String, InternalCommentState> {
-        return if (source.supportsCommentPagination) {
-            coroutineScope {
-                posts.map { post ->
-                    async {
-                        post.id to try {
-                            val page = source.getComments(post, 1)
-                            InternalCommentState(
-                                visibleComments = page.comments,
-                                hasMore = page.hasMore,
-                                continuations = page.continuations,
-                            )
-                        } catch (error: AuthenticationRequiredException) {
-                            throw error
-                        } catch (_: Exception) {
-                            InternalCommentState(emptyList(), false)
-                        }
-                    }
-                }.awaitAll().toMap()
-            }
-        } else {
-            posts.associate { post ->
-                post.id to InternalCommentState(
-                    visibleComments = post.comments,
-                    hasMore = false,
-                    continuations = post.commentContinuations.orEmpty(),
-                )
-            }
+    private fun buildCommentStates(posts: List<Post>): Map<String, InternalCommentState> =
+        posts.associate { post ->
+            post.id to InternalCommentState(
+                visibleComments = post.comments,
+                continuations = post.commentContinuations.orEmpty(),
+            )
         }
-    }
-
-    fun loadMoreComments(postId: String) {
-        val state = _commentStates.value[postId] ?: return
-        if (state.isLoading || !state.hasMore) return
-
-        viewModelScope.launch {
-            _commentStates.update { it + (postId to state.copy(isLoading = true)) }
-
-            val source = cachedSource ?: return@launch
-            val post = _thread.value?.posts?.find { it.id == postId } ?: return@launch
-            val result = try {
-                source.getComments(post, state.nextPage)
-            } catch (_: AuthenticationRequiredException) {
-                sessionManager.notifyAuthenticationRequired(sourceId)
-                CommentPage(emptyList(), false)
-            } catch (_: Exception) {
-                CommentPage(emptyList(), false)
-            }
-            _commentStates.update { states ->
-                val current = states[postId] ?: return@update states
-                states + (postId to current.copy(
-                    visibleComments = current.visibleComments + result.comments,
-                    hasMore = result.hasMore,
-                    nextPage = current.nextPage + 1,
-                    isLoading = false,
-                ))
-            }
-        }
-    }
 
     fun loadCommentContinuation(postId: String, continuation: CommentContinuation) {
         val state = _commentStates.value[postId] ?: return
@@ -565,14 +518,12 @@ class ThreadDetailViewModel @Inject constructor(
                     val merged = mergeCommentContinuation(
                         currentComments = current.visibleComments,
                         currentContinuations = current.continuations,
-                        currentHasMore = current.hasMore,
-                        loadedToken = continuation.token,
+                        loaded = continuation,
                         result = result,
                     )
                     states + (postId to current.copy(
                         visibleComments = merged.comments,
                         continuations = merged.continuations,
-                        hasMore = merged.hasMore,
                         loadingContinuationTokens = current.loadingContinuationTokens - continuation.token,
                     ))
                 }
@@ -664,20 +615,45 @@ class ThreadDetailViewModel @Inject constructor(
 internal data class CommentContinuationMergeResult(
     val comments: List<Comment>,
     val continuations: List<CommentContinuation>,
-    val hasMore: Boolean,
 )
 
-/** Replaces one expansion point atomically while deduplicating replayed provider results. */
+/**
+ * Replaces one expansion point atomically: loaded comments go where the continuation stood, in
+ * the order the source returned them, and comments already shown keep their position.
+ */
 internal fun mergeCommentContinuation(
     currentComments: List<Comment>,
     currentContinuations: List<CommentContinuation>,
-    currentHasMore: Boolean,
-    loadedToken: String,
+    loaded: CommentContinuation,
     result: CommentPage,
-): CommentContinuationMergeResult = CommentContinuationMergeResult(
-    comments = (currentComments + result.comments).distinctBy(Comment::id),
-    continuations = (
-        currentContinuations.filterNot { it.token == loadedToken } + result.continuations
-    ).distinctBy(CommentContinuation::token),
-    hasMore = currentHasMore || result.hasMore,
-)
+): CommentContinuationMergeResult {
+    val currentIds = currentComments.mapTo(mutableSetOf(), Comment::id)
+    val newComments = result.comments.distinctBy(Comment::id).filter { it.id !in currentIds }
+    val index = insertionIndex(currentComments, loaded)
+    return CommentContinuationMergeResult(
+        comments = currentComments.take(index) + newComments + currentComments.drop(index),
+        continuations = currentContinuations
+            .flatMap { if (it.token == loaded.token) result.continuations else listOf(it) }
+            .let { if (currentContinuations.none { it.token == loaded.token }) it + result.continuations else it }
+            .distinctBy(CommentContinuation::token),
+    )
+}
+
+private fun insertionIndex(comments: List<Comment>, continuation: CommentContinuation): Int {
+    val effectiveParents = effectiveParentIds(comments)
+    val parentId = continuation.parentId?.takeIf { parent -> comments.any { it.id == parent } }
+    val level = comments.indices.filter { effectiveParents[it] == parentId }
+    val anchor = level.firstOrNull { comments[it].id == continuation.anchorCommentId }
+    return when {
+        anchor != null && continuation.side == CommentSide.BEFORE -> anchor
+        anchor != null -> anchor + 1
+        continuation.side == CommentSide.BEFORE -> level.firstOrNull() ?: comments.size
+        else -> level.lastOrNull()?.let { it + 1 } ?: comments.size
+    }
+}
+
+/** A parent that is missing or the comment itself counts as root, as [buildCommentForest] shows it. */
+internal fun effectiveParentIds(comments: List<Comment>): List<String?> {
+    val ids = comments.mapTo(mutableSetOf(), Comment::id)
+    return comments.map { comment -> comment.parentId?.takeIf { it != comment.id && it in ids } }
+}

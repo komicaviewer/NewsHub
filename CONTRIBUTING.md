@@ -70,7 +70,7 @@ entries with removed trust fields still decode). Interface: `getRepositoryDomain
 
 | Key | Value |
 |-----|-------|
-| `newshub.extension.protocol` | `1` |
+| `newshub.extension.protocol` | `3` |
 | `newshub.extension.source_id` | Stable Source ID |
 | `newshub.extension.source_name` | Display name |
 | `newshub.extension.source_lang` | Language tag |
@@ -101,7 +101,7 @@ icon/<iconName>
 |---------------------|------------------------------------------------------------------------------------------------|
 | `ExtensionModule`   | `ExtensionLoader`                                                                              |
 | `MarketplaceModule` | `Gson`, `MarketplaceRepository`                                                                |
-| `DataModule`        | Collection/history/saved repositories, `SourceIdentityRepository`, Room DB (version 9) |
+| `DataModule`        | Collection/history/saved repositories, `SourceIdentityRepository`, Room DB (version 10) |
 | `AppModule`         | `authDataStore`, `@Named("repoDataStore")`, `ImageLoader`, `ApplicationScope`                  |
 | `RepoModule`        | `RepoRepository`                                                                               |
 | `NetworkModule`     | Host-only broker `OkHttpClient`; never passed to extension code                                |
@@ -133,7 +133,7 @@ Navigation lives in `AppScreen.kt` + `AppNavigation.kt`. Bottom nav routes:
 Sub-screens (pushed on stack):
 - `BoardPickerScreen` — paged, cross-source board search grouped by source, with source-owned
   categories, source filter chips, selected/popular landing content, and recent-result fallback
-- `ThreadDetailScreen` — renders posts, comments, images; records reading history on load; supports save/unsave post (screenshots)
+- `ThreadDetailScreen` — renders posts, comments, images; records reading history on load; supports save/unsave post (screenshots); per-thread novel reader (`NovelReader`) that reorders the original poster's long posts into chapters
 - `AuthWebViewScreen` — WebView login for sources that require auth
 - `CreateCollectionScreen`, `EditCollectionScreen`
 
@@ -155,7 +155,7 @@ release procedure is documented in the `komicaviewer/extensions-source` README.
 
 ## data Module — Room DB Schema
 
-`CollectionDatabase` version 9. Identity-bearing tables use canonical
+`CollectionDatabase` version 10. Identity-bearing tables use canonical
 `sourceKey`, never a naked Source ID:
 
 | Table | Entity | Purpose |
@@ -166,10 +166,11 @@ release procedure is documented in the `komicaviewer/extensions-source` README.
 | `reading_history` | `ReadingHistoryEntity` | Thread read history keyed by Source identity + thread |
 | `saved_posts` | `SavedPostEntity` | Bookmarked threads with contained opaque asset references |
 | `post_read_states` | `PostReadEntity` | Posts that entered the read viewport, keyed by Source identity + thread + post |
+| `thread_novel_modes` | `ThreadNovelModeEntity` | Threads the user switched to the novel reader, keyed by Source identity + thread |
 
 `ReadingHistoryEntity` and `SavedPostEntity` both mirror `ThreadSummary` fields. `previewContent` stored as JSON via `ParagraphListConverter` (Gson). Both expose `toThreadSummary()` for direct use with `ThreadSummaryCard`.
 
-`CollectionRepositoryImpl` implements all three repository interfaces (`CollectionRepository`, `ReadingHistoryRepository`, `SavedPostRepository`).
+`CollectionRepositoryImpl` implements every repository interface (`CollectionRepository`, `ReadingHistoryRepository`, `SavedPostRepository`, `SourceIdentityRepository`, `ThreadNovelModeRepository`).
 
 ---
 
