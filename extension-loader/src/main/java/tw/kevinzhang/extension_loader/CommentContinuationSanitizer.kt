@@ -1,5 +1,6 @@
 package tw.kevinzhang.extension_loader
 
+import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
 import tw.kevinzhang.extension_api.model.CommentSide
 
@@ -21,3 +22,7 @@ internal fun List<CommentContinuation>?.sanitized(): List<CommentContinuation> =
             )
         }.getOrNull()
     }
+
+/** Gson leaves a missing list null and keeps null entries; drops those and comments without an id. */
+internal fun List<Comment>?.sanitizedComments(): List<Comment> =
+    orEmpty().filter { comment: Comment? -> comment != null && (comment.id as String?) != null }

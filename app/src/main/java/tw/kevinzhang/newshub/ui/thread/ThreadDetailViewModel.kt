@@ -632,9 +632,10 @@ internal fun mergeCommentContinuation(
     val index = insertionIndex(currentComments, loaded)
     return CommentContinuationMergeResult(
         comments = currentComments.take(index) + newComments + currentComments.drop(index),
-        continuations = (
-            currentContinuations.filterNot { it.token == loaded.token } + result.continuations
-        ).distinctBy(CommentContinuation::token),
+        continuations = currentContinuations
+            .flatMap { if (it.token == loaded.token) result.continuations else listOf(it) }
+            .let { if (currentContinuations.none { it.token == loaded.token }) it + result.continuations else it }
+            .distinctBy(CommentContinuation::token),
     )
 }
 

@@ -36,4 +36,18 @@ class CommentContinuationSanitizerTest {
         assertEquals(listOf("z", "y"), result.map { it.token })
         assertEquals("c1", result[0].anchorCommentId)
     }
+
+    @Test fun `comments drop null entries and missing ids`() {
+        val raw = """{"comments":[{"id":"c1","content":[]},null,{"content":[]}]}"""
+
+        val result = ExtensionWireJson.decode<CommentPage>(raw).comments.sanitizedComments()
+
+        assertEquals(listOf("c1"), result.map { it.id })
+    }
+
+    @Test fun `missing comment list becomes empty`() {
+        val page = ExtensionWireJson.decode<CommentPage>("""{}""")
+
+        assertEquals(emptyList<Any>(), page.comments.sanitizedComments())
+    }
 }

@@ -256,7 +256,9 @@ internal open class RemoteSource(
         call<CommentContinuationRequest, CommentPage>(
             ExtensionProtocol.OP_COMMENT_CONTINUATION,
             CommentContinuationRequest(post, continuation),
-        ).let { page -> page.copy(continuations = page.continuations.sanitized()) }
+        ).let { page ->
+            page.copy(comments = page.comments.sanitizedComments(), continuations = page.continuations.sanitized())
+        }
 
     override suspend fun getWebUrl(summary: ThreadSummary): String? =
         call<WebUrlRequest, String?>(ExtensionProtocol.OP_WEB_URL, WebUrlRequest(summary))

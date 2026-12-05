@@ -66,7 +66,7 @@ class ThreadCommentContinuationTest {
         )
 
         assertEquals(listOf("root", "child"), merged.comments.map(Comment::id))
-        assertEquals(listOf("untouched", "next"), merged.continuations.map(CommentContinuation::token))
+        assertEquals(listOf("next", "untouched"), merged.continuations.map(CommentContinuation::token))
         assertFalse(merged.continuations.any { it.token == "loaded" })
     }
 
@@ -239,6 +239,19 @@ class ThreadCommentContinuationTest {
     private fun label(item: CommentForestItem): String = when (item) {
         is CommentForestItem.More -> "+" + item.continuation.token
         is CommentForestItem.Node -> item.comment.id
+    }
+
+    @Test
+    fun `returned continuations take the loaded one's place in source order`() {
+        val a = CommentContinuation("a", side = CommentSide.BEFORE)
+        val b = CommentContinuation("b", side = CommentSide.BEFORE)
+        val merged = mergeCommentContinuation(
+            currentComments = listOf(comment("c5")),
+            currentContinuations = listOf(a, b),
+            loaded = a,
+            result = CommentPage(listOf(comment("c4")), listOf(CommentContinuation("a2", side = CommentSide.BEFORE))),
+        )
+        assertEquals(listOf("a2", "b"), merged.continuations.map(CommentContinuation::token))
     }
 
     private fun before(anchor: String? = null, parent: String? = null) =
