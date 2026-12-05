@@ -148,6 +148,99 @@ class ThreadCommentContinuationTest {
         assertEquals(listOf("older"), merged.continuations.map(CommentContinuation::token))
     }
 
+    @Test
+    fun `root BEFORE continuation renders above first root`() {
+        val forest = buildCommentForest(
+            listOf(comment("c5"), comment("c6")),
+            listOf(CommentContinuation("t", side = CommentSide.BEFORE)),
+        )
+        assertEquals(listOf("+t", "c5", "c6"), forest.map(::label))
+    }
+
+    @Test
+    fun `anchored AFTER renders after anchor subtree`() {
+        val forest = buildCommentForest(
+            listOf(comment("c1"), comment("c2"), comment("r1", "c2"), comment("c9")),
+            listOf(CommentContinuation("t", anchorCommentId = "c2")),
+        )
+        assertEquals(listOf("c1", "c2", "+t", "c9"), forest.map(::label))
+        assertEquals(listOf("r1"), (forest[1] as CommentForestItem.Node).children.map(::label))
+    }
+
+    @Test
+    fun `anchored BEFORE renders right above anchor`() {
+        val forest = buildCommentForest(
+            listOf(comment("c1"), comment("c9")),
+            listOf(CommentContinuation("t", anchorCommentId = "c9", side = CommentSide.BEFORE)),
+        )
+        assertEquals(listOf("c1", "+t", "c9"), forest.map(::label))
+    }
+
+    @Test
+    fun `nested BEFORE renders above first reply`() {
+        val forest = buildCommentForest(
+            listOf(comment("p"), comment("r2", "p")),
+            listOf(CommentContinuation("t", parentId = "p", side = CommentSide.BEFORE)),
+        )
+        assertEquals(listOf("+t", "r2"), (forest.single() as CommentForestItem.Node).children.map(::label))
+    }
+
+    @Test
+    fun `missing anchor degrades to level edge`() {
+        val forest = buildCommentForest(
+            listOf(comment("c1"), comment("c2")),
+            listOf(
+                CommentContinuation("a", anchorCommentId = "gone"),
+                CommentContinuation("b", anchorCommentId = "gone", side = CommentSide.BEFORE),
+            ),
+        )
+        assertEquals(listOf("+b", "c1", "c2", "+a"), forest.map(::label))
+    }
+
+    @Test
+    fun `multiple continuations at same spot keep source order`() {
+        val forest = buildCommentForest(
+            listOf(comment("c1")),
+            listOf(
+                CommentContinuation("x", anchorCommentId = "c1"),
+                CommentContinuation("y", anchorCommentId = "c1"),
+                CommentContinuation("z"),
+            ),
+        )
+        assertEquals(listOf("c1", "+x", "+y", "+z"), forest.map(::label))
+    }
+
+    @Test
+    fun `empty level keeps BEFORE ahead of AFTER`() {
+        val forest = buildCommentForest(
+            emptyList(),
+            listOf(CommentContinuation("a"), CommentContinuation("b", side = CommentSide.BEFORE)),
+        )
+        assertEquals(listOf("+b", "+a"), forest.map(::label))
+    }
+
+    @Test
+    fun `labels follow side and level`() {
+        assertEquals(
+            "載入較早留言（12）",
+            continuationLabel(CommentContinuation("t", remainingCount = 12, side = CommentSide.BEFORE), isRoot = true),
+        )
+        assertEquals("載入較新留言", continuationLabel(CommentContinuation("t"), isRoot = true))
+        assertEquals(
+            "載入較早回覆",
+            continuationLabel(CommentContinuation("t", parentId = "p", side = CommentSide.BEFORE), isRoot = false),
+        )
+        assertEquals(
+            "載入更多回覆（3）",
+            continuationLabel(CommentContinuation("t", parentId = "p", remainingCount = 3), isRoot = false),
+        )
+    }
+
+    private fun label(item: CommentForestItem): String = when (item) {
+        is CommentForestItem.More -> "+" + item.continuation.token
+        is CommentForestItem.Node -> item.comment.id
+    }
+
     private fun before(anchor: String? = null, parent: String? = null) =
         CommentContinuation("loaded", parentId = parent, anchorCommentId = anchor, side = CommentSide.BEFORE)
 

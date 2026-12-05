@@ -96,6 +96,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
+import tw.kevinzhang.extension_api.model.CommentSide
 import tw.kevinzhang.extension_api.model.CommentReaction
 import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Post
@@ -964,7 +965,11 @@ internal sealed interface CommentForestItem {
     data class More(val continuation: CommentContinuation) : CommentForestItem
 }
 
-/** Builds a stable forest while keeping malformed missing-parent/cyclic comments visible. */
+/**
+ * Builds a stable forest while keeping malformed missing-parent/cyclic comments visible. Each
+ * continuation sits in its level next to its anchor: above it for BEFORE, after its whole subtree
+ * for AFTER; with no anchor in that level, at the level's start or end.
+ */
 internal fun buildCommentForest(
     comments: List<Comment>,
     continuations: List<CommentContinuation>,
@@ -979,31 +984,59 @@ internal fun buildCommentForest(
     val emitted = mutableSetOf<String>()
     val visiting = mutableSetOf<String>()
 
-    fun node(comment: Comment): CommentForestItem.Node {
+    fun MutableList<CommentForestItem>.addLevel(
+        level: List<Comment>,
+        levelContinuations: List<CommentContinuation>,
+        node: (Comment) -> CommentForestItem.Node?,
+        trailing: MutableList<CommentForestItem>.() -> Unit = {},
+    ) {
+        val levelIds = level.mapTo(mutableSetOf(), Comment::id)
+        val (anchored, edge) = levelContinuations.partition { it.anchorCommentId in levelIds }
+        fun more(items: List<CommentContinuation>, side: CommentSide) =
+            items.filter { it.side == side }.forEach { add(CommentForestItem.More(it)) }
+
+        more(edge, CommentSide.BEFORE)
+        level.forEach { comment ->
+            val here = anchored.filter { it.anchorCommentId == comment.id }
+            more(here, CommentSide.BEFORE)
+            node(comment)?.let(::add)
+            more(here, CommentSide.AFTER)
+        }
+        trailing()
+        more(edge, CommentSide.AFTER)
+    }
+
+    fun node(comment: Comment): CommentForestItem.Node? {
+        if (comment.id in emitted) return null
         if (!visiting.add(comment.id)) {
             emitted += comment.id
             return CommentForestItem.Node(comment.copy(parentId = null), emptyList())
         }
         emitted += comment.id
         val children = buildList {
-            childrenByParent[comment.id].orEmpty().forEach { child ->
-                if (child.id !in emitted) add(node(child))
-            }
-            continuationsByParent[comment.id].orEmpty().forEach { add(CommentForestItem.More(it)) }
+            addLevel(childrenByParent[comment.id].orEmpty(), continuationsByParent[comment.id].orEmpty(), ::node)
         }
         visiting -= comment.id
         return CommentForestItem.Node(comment, children)
     }
 
     return buildList {
-        childrenByParent[null].orEmpty().forEach { root ->
-            if (root.id !in emitted) add(node(root))
+        addLevel(childrenByParent[null].orEmpty(), continuationsByParent[null].orEmpty(), ::node) {
+            commentsById.values.forEach { orphanOrCycle ->
+                if (orphanOrCycle.id !in emitted) node(orphanOrCycle.copy(parentId = null))?.let(::add)
+            }
         }
-        commentsById.values.forEach { orphanOrCycle ->
-            if (orphanOrCycle.id !in emitted) add(node(orphanOrCycle.copy(parentId = null)))
-        }
-        continuationsByParent[null].orEmpty().forEach { add(CommentForestItem.More(it)) }
     }
+}
+
+internal fun continuationLabel(continuation: CommentContinuation, isRoot: Boolean): String {
+    val text = when {
+        isRoot && continuation.side == CommentSide.BEFORE -> "載入較早留言"
+        isRoot -> "載入較新留言"
+        continuation.side == CommentSide.BEFORE -> "載入較早回覆"
+        else -> "載入更多回覆"
+    }
+    return continuation.remainingCount?.let { "$text（$it）" } ?: text
 }
 
 /** Lays out a flattened comment with the same rails and offsets as a nested branch. */
@@ -1036,10 +1069,7 @@ private fun CommentRowView(
                         onClick = { onLoadContinuation(row.continuation) },
                         contentPadding = PaddingValues(0.dp),
                     ) {
-                        val remaining = row.continuation.remainingCount
-                        LabelSmallText(
-                            text = remaining?.let { "載入更多回覆（$it）" } ?: "載入更多回覆",
-                        )
+                        LabelSmallText(text = continuationLabel(row.continuation, isRoot = row.depth == 0))
                     }
                 }
             }
