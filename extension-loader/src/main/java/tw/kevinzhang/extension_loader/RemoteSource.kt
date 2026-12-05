@@ -240,14 +240,14 @@ internal open class RemoteSource(
 
     override suspend fun getThread(summary: ThreadSummary): Thread =
         call<ThreadSummary, Thread>(ExtensionProtocol.OP_THREAD, summary).let { thread ->
-            thread.copy(posts = thread.posts.map(::withoutRawHtml))
+            thread.copy(posts = thread.posts.map(::forHost))
         }
 
     override suspend fun getThreadPage(summary: ThreadSummary, pageToken: String?): ThreadPage =
         call<ThreadPageRequest, ThreadPage>(
             ExtensionProtocol.OP_THREAD_PAGE,
             ThreadPageRequest(summary, pageToken),
-        ).let { page -> page.copy(posts = page.posts.map(::withoutRawHtml)) }
+        ).let { page -> page.copy(posts = page.posts.map(::forHost)) }
 
     override suspend fun getCommentContinuation(
         post: Post,
@@ -256,7 +256,7 @@ internal open class RemoteSource(
         call<CommentContinuationRequest, CommentPage>(
             ExtensionProtocol.OP_COMMENT_CONTINUATION,
             CommentContinuationRequest(post, continuation),
-        )
+        ).let { page -> page.copy(continuations = page.continuations.sanitized()) }
 
     override suspend fun getWebUrl(summary: ThreadSummary): String? =
         call<WebUrlRequest, String?>(ExtensionProtocol.OP_WEB_URL, WebUrlRequest(summary))
@@ -280,7 +280,10 @@ internal open class RemoteSource(
         request: Request,
     ): Response = connection.call(operation, request, broker)
 
-    private fun withoutRawHtml(post: Post): Post = post.copy(rawHtml = null)
+    private fun forHost(post: Post): Post = post.copy(
+        rawHtml = null,
+        commentContinuations = post.commentContinuations?.sanitized(),
+    )
 }
 
 private fun remoteOperationName(operation: Int): String = when (operation) {
