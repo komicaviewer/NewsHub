@@ -3,6 +3,7 @@ package tw.kevinzhang.newshub.ui.component.gallery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import tw.kevinzhang.extension_api.model.Paragraph
 
 class YouTubeTest {
     private val id = "dQw4w9WgXcQ"
@@ -35,5 +36,12 @@ class YouTubeTest {
             "https://youtu.be/",
             "https://i.imgur.com/abc.mp4",
         ).forEach { assertNull(it, youTubeVideoIdOrNull(it)) }
+    }
+
+    @Test
+    fun `embeds only videos the extension marked as YouTube`() {
+        val url = "https://www.youtube.com/watch?v=$id"
+        assertEquals(id, Paragraph.VideoInfo(url, Paragraph.VideoInfo.Site.YOUTUBE).youTubeVideoId)
+        assertNull(Paragraph.VideoInfo(url).youTubeVideoId)
     }
 }

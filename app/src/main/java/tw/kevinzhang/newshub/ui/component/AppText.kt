@@ -62,7 +62,6 @@ import tw.kevinzhang.extension_api.model.RichTextLayout
 import tw.kevinzhang.newshub.ui.component.gallery.VideoPlayer
 import tw.kevinzhang.newshub.ui.component.gallery.YouTubeEmbed
 import tw.kevinzhang.newshub.ui.component.gallery.youTubeVideoId
-import tw.kevinzhang.newshub.ui.component.gallery.youTubeVideoIdOrNull
 
 @Composable
 fun AppText(
@@ -615,12 +614,7 @@ private fun ReplyReference(
 
 @Composable
 fun Paragraph.Link.View() {
-    val videoId = youTubeVideoIdOrNull(content)
-    if (videoId != null) {
-        YouTubeEmbed(videoId, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-    } else {
-        ExternalLinkButton(content) { Text(it) }
-    }
+    ExternalLinkButton(content) { Text(it) }
 }
 
 @Composable

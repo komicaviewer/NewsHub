@@ -40,10 +40,7 @@ private val YouTubeHosts = setOf(
 )
 private val YouTubePathPrefixes = listOf("embed", "shorts", "live", "v")
 
-/**
- * Recognises YouTube by URL rather than trusting [Paragraph.VideoInfo.site], so every extension's
- * YouTube links play the same way even when the extension did not flag them.
- */
+/** Video id of a YouTube watch/share/embed URL; null when [url] is not one. */
 internal fun youTubeVideoIdOrNull(url: String?): String? {
     val uri = url?.trim()?.let { runCatching { URI(it) }.getOrNull() } ?: return null
     if (uri.scheme?.lowercase() !in setOf("http", "https")) return null
@@ -60,8 +57,12 @@ internal fun youTubeVideoIdOrNull(url: String?): String? {
     return candidate?.takeIf(YouTubeVideoId::matches)
 }
 
+/**
+ * Only videos the extension marked as [Paragraph.VideoInfo.Site.YOUTUBE] are embedded; the host
+ * does not reclassify unmarked URLs.
+ */
 internal val Paragraph.VideoInfo.youTubeVideoId: String?
-    get() = youTubeVideoIdOrNull(url)
+    get() = if (site == Paragraph.VideoInfo.Site.YOUTUBE) youTubeVideoIdOrNull(url) else null
 
 internal fun youTubeThumbnailUrl(videoId: String): String =
     "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
