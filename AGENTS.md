@@ -2,7 +2,7 @@
 
 ## 任務分支
 - 任務分支要開 worktree，路徑為 `~/Projects/NewsHub-worktree/{slug}`；slug 取分支名，`/` 換成 `-`（如 `fix/nav-arg` → `fix-nav-arg`）
-- 任務分支從 dev 出發，完成後發 PR 合併回 dev（PR 開在任務分支 → dev）
+- 任務分支從 dev 出發，合併回 dev 時不用發 PR。
 - 正式版緊急修正：hotfix/* 從 main 出發，PR 合併回 main，再將 main 直接 merge 進 dev（不另發 PR）
 - dev → main 使用 merge commit；main 每次釋出打版本 tag `vX.Y.Z`，versionCode 遞增
 - 釋出 APK 建置時以 `-PAPP_VERSION_CODE` 傳入 versionCode（`app/build.gradle` 預設為 1，不寫死於檔案）；值 = `X*10000 + Y*100 + Z`，如 `v0.0.31` → `31`
