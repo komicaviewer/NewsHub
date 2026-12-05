@@ -30,4 +30,5 @@ dependencies {
     testImplementation libs.junit4
     testImplementation libs.test.core
     testImplementation libs.robolectric
+    testImplementation libs.coroutines.test
 }
