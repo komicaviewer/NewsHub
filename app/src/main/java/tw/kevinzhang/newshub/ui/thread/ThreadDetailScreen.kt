@@ -166,8 +166,13 @@ fun ThreadDetailScreen(
         val showRejected: () -> Unit = {
             coroutineScope.launch { snackbarHostState.showSnackbar(EXTERNAL_LINK_REJECTED_MESSAGE) }
         }
+        // Display only; each action still requests its own link.
+        var chooserUrl by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) {
+            viewModel.requestThreadWebLink(onReady = { chooserUrl = it }, onRejected = {})
+        }
         ExternalLinkChooserDialog(
-            url = null,
+            url = chooserUrl,
             onDismiss = { openChooserVisible = false },
             onOpenInBrowser = {
                 openChooserVisible = false
