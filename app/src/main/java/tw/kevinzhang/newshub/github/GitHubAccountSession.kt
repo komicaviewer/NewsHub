@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,6 +12,9 @@ import tw.kevinzhang.marketplace.RepositoryAccessCredential
 
 data class GitHubSessionState(val account: GitHubAccount? = null, val userCode: String? = null,
     val verificationUri: String? = null, val expiresAt: Long? = null, val busy: Boolean = false, val error: String? = null)
+
+private const val ACCOUNT_ATTEMPTS = 60
+private const val RETRY_MILLIS = 5_000L
 
 class GitHubAccountSession(private val oauth: GitHubOAuthClient, private val catalog: GitHubRepositoryCatalog,
     private val vault: GitHubAccountStorage, private val now: () -> Long = System::currentTimeMillis) {
@@ -39,7 +43,7 @@ class GitHubAccountSession(private val oauth: GitHubOAuthClient, private val cat
                     expiresAt = challenge.expiresAt, busy = true)
             }
             val token = oauth.awaitAuthorization(challenge)
-            val account = catalog.getAccount(token.credential)
+            val account = readAccount(token.credential, challenge.expiresAt)
             currentCoroutineContext().ensureActive()
             synchronized(lock) {
                 check(stamp == epoch)
@@ -53,6 +57,18 @@ class GitHubAccountSession(private val oauth: GitHubOAuthClient, private val cat
         catch (e: Exception) {
             synchronized(lock) { if (stamp == epoch) _state.value = GitHubSessionState(error = if (e is GitHubFailure) e.message else "無法登入 GitHub，請重試。") }
         } finally { synchronized(lock) { if (loginJob === job) loginJob = null } }
+    }
+
+    /** The token is already issued, so a dropped request must not discard the authorization. */
+    private suspend fun readAccount(credential: RepositoryAccessCredential, deadline: Long): GitHubAccount {
+        var attempt = 1
+        while (true) {
+            try { return catalog.getAccount(credential) }
+            catch (e: GitHubFailure) {
+                if (!e.transient || attempt++ >= ACCOUNT_ATTEMPTS || now() + RETRY_MILLIS >= deadline) throw e
+                delay(RETRY_MILLIS)
+            }
+        }
     }
 
     fun cancelLogin() = synchronized(lock) {
