@@ -304,7 +304,9 @@ class ThreadDetailViewModel @Inject constructor(
             // Extension-provided URLs remain inert until represented by a broker-issued handle.
             url = null,
             title = metadata?.title ?: threadTitle,
-            posts = page.posts.map { it.copy(sourceIconUrl = source.iconUrl) },
+            posts = page.posts.map {
+                it.copy(sourceIconUrl = source.iconUrl, content = it.content.collapseBlankTextParagraphs())
+            },
         )
     }
 
