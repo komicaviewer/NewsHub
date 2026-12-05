@@ -20,3 +20,4 @@ local.properties
 __pycache__/
 *.py[cod]
 newshub-release.jks
+.wrangler/cache
