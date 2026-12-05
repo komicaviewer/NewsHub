@@ -31,8 +31,9 @@ interface Source {
      * If true, the app calls [getComments] with page numbers and expects paginated results.
      * The extension should return posts with empty [Post.comments] from [getThread].
      *
-     * If false, the extension returns all comments inside [Post.comments] from [getThread],
-     * and the app handles local pagination.
+     * If false, the extension returns the comments its thread response already contains inside
+     * [Post.comments], and the app shows all of them at once. Comments that need another request
+     * are offered through [Post.commentContinuations] and loaded with [getCommentContinuation].
      */
     val supportsCommentPagination: Boolean
 

@@ -7,6 +7,7 @@ import tw.kevinzhang.extension_api.model.Board
 import tw.kevinzhang.extension_api.model.Comment
 import tw.kevinzhang.extension_api.model.CommentContinuation
 import tw.kevinzhang.extension_api.model.CommentPage
+import tw.kevinzhang.extension_api.model.Post
 import tw.kevinzhang.extension_api.model.ThreadFeedFilter
 import tw.kevinzhang.extension_api.model.ThreadFeedFilterOption
 import tw.kevinzhang.extension_api.model.ThreadSummaryPageRequest
@@ -49,6 +50,27 @@ class FeedAndCommentContractTest {
         assertEquals("parent", decoded.comments.single().parentId)
         assertEquals("opaque-more-token", decoded.continuations.single().token)
         assertTrue(decoded.hasMore)
+    }
+
+    @Test fun `post comment continuations round trip and stay absent for older extensions`() {
+        val post = Post(
+            id = "1",
+            author = null,
+            createdAt = null,
+            thumbnail = null,
+            content = emptyList(),
+            comments = listOf(Comment("latest", "reader", 123L, emptyList())),
+            commentContinuations = listOf(CommentContinuation("older", remainingCount = 115)),
+        )
+
+        val decoded: Post = ExtensionWireJson.decode(ExtensionWireJson.encode(post))
+        assertEquals(post, decoded)
+
+        val legacy: Post = ExtensionWireJson.decode(
+            ExtensionWireJson.encode(post).replace(Regex(""",\"commentContinuations\":\[.*?\]"""), ""),
+        )
+        assertEquals(null, legacy.commentContinuations)
+        assertEquals("latest", legacy.comments.single().id)
     }
 
     private fun assertInvalid(block: () -> Unit) {
