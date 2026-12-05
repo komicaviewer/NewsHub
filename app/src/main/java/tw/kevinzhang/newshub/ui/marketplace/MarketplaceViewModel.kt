@@ -33,8 +33,12 @@ data class RepoGroup(
     val extensions: List<ExtensionInfo>,
 )
 
-/** Installed packages that no remote index lists; those already show inside their repository group. */
-internal fun localOnly(local: List<LocalExtension>, groups: List<RepoGroup>): List<LocalExtension> {
+/**
+ * Installed packages that no remote index lists; those already show inside their repository group.
+ * A refresh clears the groups before fetching, so until some arrive nothing counts as local-only.
+ */
+internal fun localOnly(local: List<LocalExtension>, groups: List<RepoGroup>, loading: Boolean): List<LocalExtension> {
+    if (loading && groups.isEmpty()) return emptyList()
     val listed = groups.flatMapTo(mutableSetOf()) { group -> group.extensions.map(ExtensionInfo::id) }
     return local.filterNot { it.pkgName in listed }
 }
@@ -62,8 +66,6 @@ class MarketplaceViewModel @Inject constructor(
     private val _repoGroups = MutableStateFlow<List<RepoGroup>>(emptyList())
     val repoGroups = _repoGroups.asStateFlow()
 
-    val localExtensions = combine(extensionManager.localExtensions, _repoGroups, ::localOnly)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** pkg → install step */
     private val _installSteps = MutableStateFlow<Map<String, InstallStep>>(emptyMap())
@@ -71,6 +73,9 @@ class MarketplaceViewModel @Inject constructor(
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading = _isLoading.asStateFlow()
+
+    val localExtensions = combine(extensionManager.localExtensions, _repoGroups, _isLoading, ::localOnly)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()

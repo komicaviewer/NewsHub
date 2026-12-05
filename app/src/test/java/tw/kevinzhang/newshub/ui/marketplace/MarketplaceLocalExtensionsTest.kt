@@ -33,12 +33,21 @@ class MarketplaceLocalExtensionsTest {
     )
 
     @Test fun `package listed by any remote index is excluded`() {
-        val result = localOnly(listOf(local("side.pkg"), local("eyny.pkg")), listOf(group("eyny.pkg")))
+        val result = localOnly(listOf(local("side.pkg"), local("eyny.pkg")), listOf(group("eyny.pkg")), loading = false)
         assertEquals(listOf("side.pkg"), result.map { it.pkgName })
     }
 
     @Test fun `all local shown when remote index empty`() {
-        assertEquals(2, localOnly(listOf(local("a"), local("b")), emptyList()).size)
+        assertEquals(2, localOnly(listOf(local("a"), local("b")), emptyList(), loading = false).size)
+    }
+
+    @Test fun `nothing is local while remote groups are still loading`() {
+        assertEquals(emptyList<LocalExtension>(), localOnly(listOf(local("eyny.pkg")), emptyList(), loading = true))
+    }
+
+    @Test fun `loaded groups still filter while a refresh is running`() {
+        val result = localOnly(listOf(local("side.pkg"), local("eyny.pkg")), listOf(group("eyny.pkg")), loading = true)
+        assertEquals(listOf("side.pkg"), result.map { it.pkgName })
     }
 
     @Test fun `empty state only when no local and no remote`() {
