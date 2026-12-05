@@ -12,7 +12,6 @@ import tw.kevinzhang.extension_api.WebCookieAuthDescriptor
 internal data class ValidatedSourceRuntimeDescriptor(
     val sourceVersion: Int,
     val iconUrl: String?,
-    val supportsCommentPagination: Boolean,
     val alwaysUseRawImage: Boolean,
     val needsLogin: Boolean,
     val authSpec: AuthSpec?,
@@ -65,7 +64,6 @@ internal fun validateSourceRuntimeDescriptor(
     return ValidatedSourceRuntimeDescriptor(
         sourceVersion = runtime.sourceVersion,
         iconUrl = iconUrl,
-        supportsCommentPagination = runtime.supportsCommentPagination,
         alwaysUseRawImage = runtime.alwaysUseRawImage,
         needsLogin = runtime.needsLogin,
         authSpec = authSpec,

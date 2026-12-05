@@ -19,7 +19,6 @@ class SourceContractTest {
             override val language = "zh-TW"
             override val version = 1
             override val iconUrl = null
-            override val supportsCommentPagination = false
             override val alwaysUseRawImage = false
             override val needsLogin = false
             override suspend fun getBoardPage(request: BoardPageRequest) = BoardPage(emptyList())
@@ -136,7 +135,6 @@ class SourceContractTest {
         override val language = "zh-TW"
         override val version = 1
         override val iconUrl = null
-        override val supportsCommentPagination = false
         override val alwaysUseRawImage = false
         override val needsLogin = false
         override suspend fun getBoardPage(request: BoardPageRequest) = BoardPage(emptyList())

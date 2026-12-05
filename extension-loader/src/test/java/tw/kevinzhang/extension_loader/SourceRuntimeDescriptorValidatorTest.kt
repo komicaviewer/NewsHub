@@ -17,7 +17,6 @@ class SourceRuntimeDescriptorValidatorTest {
 
         assertEquals(7, validated.sourceVersion)
         assertEquals("https://cdn.example.com/icon.png", validated.iconUrl)
-        assertFalse(validated.supportsCommentPagination)
         assertTrue(validated.alwaysUseRawImage)
         assertFalse(validated.needsLogin)
         val auth = validated.authSpec as AuthSpec.WebCookie
@@ -163,7 +162,6 @@ class SourceRuntimeDescriptorValidatorTest {
         language = "en",
         sourceVersion = 7,
         iconUrl = "https://cdn.example.com/icon.png",
-        supportsCommentPagination = false,
         alwaysUseRawImage = true,
         needsLogin = false,
         webCookieAuth = WebCookieAuthDescriptor(
