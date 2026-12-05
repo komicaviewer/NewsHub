@@ -77,6 +77,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import tw.kevinzhang.newshub.ui.component.gallery.youTubeThumbnailUrl
+import tw.kevinzhang.newshub.ui.component.gallery.youTubeVideoId
 import tw.kevinzhang.newshub.ui.theme.Futaba
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
@@ -802,7 +804,7 @@ private fun QuotePreviewContent(post: Post, alwaysUseRawImage: Boolean) {
         post.content.firstNotNullOfOrNull { paragraph ->
             when (paragraph) {
                 is Paragraph.ImageInfo -> if (alwaysUseRawImage) paragraph.raw else paragraph.thumb ?: paragraph.raw
-                is Paragraph.VideoInfo -> paragraph.url
+                is Paragraph.VideoInfo -> paragraph.youTubeVideoId?.let(::youTubeThumbnailUrl) ?: paragraph.url
                 else -> null
             }
         }

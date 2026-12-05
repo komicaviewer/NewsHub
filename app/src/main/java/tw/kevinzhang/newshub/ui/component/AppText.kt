@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,6 +60,9 @@ import tw.kevinzhang.extension_api.model.RichTextColor
 import tw.kevinzhang.extension_api.model.RichTextEmphasis
 import tw.kevinzhang.extension_api.model.RichTextLayout
 import tw.kevinzhang.newshub.ui.component.gallery.VideoPlayer
+import tw.kevinzhang.newshub.ui.component.gallery.YouTubeEmbed
+import tw.kevinzhang.newshub.ui.component.gallery.youTubeVideoId
+import tw.kevinzhang.newshub.ui.component.gallery.youTubeVideoIdOrNull
 
 @Composable
 fun AppText(
@@ -611,7 +615,12 @@ private fun ReplyReference(
 
 @Composable
 fun Paragraph.Link.View() {
-    ExternalLinkButton(content) { Text(it) }
+    val videoId = youTubeVideoIdOrNull(content)
+    if (videoId != null) {
+        YouTubeEmbed(videoId, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+    } else {
+        ExternalLinkButton(content) { Text(it) }
+    }
 }
 
 @Composable
@@ -676,6 +685,10 @@ private const val PLACEHOLDER_ASPECT_RATIO = 16f / 9f
 
 @Composable
 fun Paragraph.VideoInfo.View(onClick: (() -> Unit)? = null) {
+    youTubeVideoId?.let { videoId ->
+        YouTubeEmbed(videoId, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+        return
+    }
     VideoPlayer(
         url = url,
         modifier = Modifier.fillMaxWidth().height(220.dp),
