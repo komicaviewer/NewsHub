@@ -34,4 +34,42 @@ class BoardCatalogContextTest {
         val second = registry.activate("forum", "identity-b")
         assertNotEquals(first, second)
     }
+    @Test fun `auth expiry suspension resumes as a new anonymous generation`() {
+        val registry = BoardCatalogContexts()
+        val signedIn = registry.activate("forum", "id")
+        registry.suspendForExpiredAuth("forum")
+        assertFalse(registry.states.value.containsKey("forum"))
+
+        val anonymous = registry.resumeAfterAuthExpiry("forum")
+
+        assertNotNull(anonymous)
+        assertNotEquals(signedIn.epoch, anonymous?.epoch)
+        assertEquals(anonymous, registry.states.value["forum"])
+    }
+    @Test fun `auth expiry resume happens once per expiry`() {
+        val registry = BoardCatalogContexts()
+        registry.activate("forum", "id")
+        registry.suspendForExpiredAuth("forum")
+        registry.resumeAfterAuthExpiry("forum")
+        registry.suspendContext("forum")
+
+        assertNull(registry.resumeAfterAuthExpiry("forum"))
+        assertFalse(registry.states.value.containsKey("forum"))
+    }
+    @Test fun `other suspensions are never resumed as anonymous`() {
+        val registry = BoardCatalogContexts()
+        registry.activate("forum", "id")
+        registry.suspendContext("forum")
+
+        assertNull(registry.resumeAfterAuthExpiry("forum"))
+        assertTrue(registry.states.value.isEmpty())
+    }
+    @Test fun `a later suspension cancels a pending auth expiry resume`() {
+        val registry = BoardCatalogContexts()
+        registry.activate("forum", "id")
+        registry.suspendForExpiredAuth("forum")
+        registry.suspendContext("forum")
+
+        assertNull(registry.resumeAfterAuthExpiry("forum"))
+    }
 }

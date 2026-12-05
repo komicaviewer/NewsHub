@@ -153,7 +153,7 @@ class BoardPickerViewModel @Inject constructor(
     private val pool = tw.kevinzhang.newshub.ui.boards.BoardCatalogControllerPool(cache, viewModelScope,
         onInvalidated = { source, failure ->
             if (failure.code == tw.kevinzhang.extension_api.SourceFailureCode.TRUST_INACTIVE) sessionManager.invalidateCatalogContext(source.id)
-            else sessionManager.markExpired(source.id)
+            else sessionManager.markExpired(source.id, keepAnonymousCatalog = false)
         }, onChanged = { publish() })
     private val controllers get() = pool.controllers
     private var query = ""
@@ -166,6 +166,7 @@ class BoardPickerViewModel @Inject constructor(
                 sources to contexts
             }.collect { (sources, contexts) ->
                 installedSources = sources
+                sessionManager.resumeAnonymousCatalogs(sources)
                 if (sources.none { it.id == selectedSourceId }) {
                     selectedSourceId = null
                     selectedCategoryId = null
