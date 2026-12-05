@@ -7,6 +7,7 @@
 - dev → main 使用 merge commit；main 每次釋出打版本 tag `vX.Y.Z`，versionCode 遞增
 - 釋出 APK 建置時以 `-PAPP_VERSION_CODE` 傳入 versionCode（`app/build.gradle` 預設為 1，不寫死於檔案）；值 = `X*10000 + Y*100 + Z`，如 `v0.0.31` → `31`
 - dev 發 PR 到 main 前，列出 temp/ 以外未合併的分支及其完成狀態，只詢問已完成且已驗證者是否納入
+- dev 發 PR 到 main 時，應檢查 `README.md`、`CONTRIBUTING.md` 是否是最新狀態
 - 已合併分支（含遠端）即刪除；釋出點以 tag 保存，不保留 release 分支
 
 ## 跨 repo 發版（NewsHub ↔ extensions-source）
