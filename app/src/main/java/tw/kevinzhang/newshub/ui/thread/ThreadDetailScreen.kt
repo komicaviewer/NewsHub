@@ -1284,6 +1284,7 @@ private fun PostNumberStyle() =
     MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
 
 private const val PostNumberDigits = 6
+private val CommentImageMaxHeight = 120.dp
 private val PostNumberGutter = 56.dp
 
 @Composable
@@ -1356,7 +1357,11 @@ private fun ParagraphsContent(
             is Paragraph.Link -> if (useSmallText) paragraph.Small() else paragraph.View()
             is Paragraph.ImageInfo -> {
                 val index = mediaIndex++
-                paragraph.View(alwaysUseRawImage, onClick = onMediaClick?.let { cb -> { cb(index) } })
+                paragraph.View(
+                    alwaysUseRawImage,
+                    onClick = onMediaClick?.let { cb -> { cb(index) } },
+                    maxHeight = if (useSmallText) CommentImageMaxHeight else null,
+                )
             }
             is Paragraph.VideoInfo -> {
                 val index = mediaIndex++
