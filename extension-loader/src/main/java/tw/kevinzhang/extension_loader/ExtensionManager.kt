@@ -18,8 +18,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,6 +58,12 @@ class ExtensionManager @Inject constructor(
     val installedExtensions: StateFlow<List<InstalledExtension>> = _installedExtensions.asStateFlow()
     private val _quarantinedExtensions = MutableStateFlow<List<QuarantinedExtension>>(emptyList())
     val quarantinedExtensions: StateFlow<List<QuarantinedExtension>> = _quarantinedExtensions.asStateFlow()
+
+    /** Every installed extension package, loaded or quarantined, for the Host's management UI. */
+    val localExtensions: StateFlow<List<LocalExtension>> =
+        combine(_installedExtensions, _quarantinedExtensions) { installed, quarantined ->
+            mergeLocalExtensions(installed, quarantined, ::packageLabel)
+        }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     init {
         refreshAllExtensions()
@@ -151,6 +160,16 @@ class ExtensionManager @Inject constructor(
             data = "package:$packageName".toUri()
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         })
+    }
+
+    private fun packageLabel(packageName: String): PackageLabel? = try {
+        val info = context.packageManager.getPackageInfo(packageName, 0)
+        PackageLabel(
+            name = info.applicationInfo?.loadLabel(context.packageManager)?.toString() ?: packageName,
+            versionName = info.versionName.orEmpty(),
+        )
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
     }
 
     fun isPackageInstalled(packageName: String): Boolean = try {
