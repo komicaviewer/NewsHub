@@ -5,6 +5,8 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -474,8 +476,17 @@ fun bindAppScreen(navController: NavHostController = rememberNavController()) {
                             ),
                         enterTransition = { EnterTransition.None },
                         exitTransition = { ExitTransition.None },
-                        popEnterTransition = { EnterTransition.None },
-                        popExitTransition = { ExitTransition.None },
+                        popEnterTransition = {
+                            if (initialState.destination.route == THREAD_DETAIL_ROUTE) fadeIn()
+                            else EnterTransition.None
+                        },
+                        popExitTransition = {
+                            if (initialState.destination.route == THREAD_DETAIL_ROUTE) {
+                                slideOutHorizontally { it }
+                            } else {
+                                ExitTransition.None
+                            }
+                        },
                     ) {
                     composable(AUTH_WEB_LOGIN_ROUTE) {
                         val request = webLoginUiState.request

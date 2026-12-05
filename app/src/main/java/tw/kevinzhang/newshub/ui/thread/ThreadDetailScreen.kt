@@ -115,7 +115,6 @@ import tw.kevinzhang.newshub.ui.component.ExternalLinkChooserDialog
 import tw.kevinzhang.newshub.ui.component.LINK_COPIED_MESSAGE
 import tw.kevinzhang.newshub.ui.component.openExternalLink
 import tw.kevinzhang.newshub.ui.component.gallery.PostGallery
-import tw.kevinzhang.newshub.ui.component.swipeToGoBack
 
 private const val HIGHLIGHT_DURATION_MS = 1500
 
@@ -458,9 +457,7 @@ fun ThreadDetailScreen(
         )
     }
 
-    Box(modifier = Modifier
-        .fillMaxSize()
-        .swipeToGoBack(navigateBack, staysOnScreen = novelActive)) {
+    Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
                 if (!novelActive) threadTopBar(null)
