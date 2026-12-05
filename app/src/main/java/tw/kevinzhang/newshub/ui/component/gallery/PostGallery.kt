@@ -1,13 +1,9 @@
 package tw.kevinzhang.newshub.ui.component.gallery
 
 import android.text.format.DateUtils
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -75,14 +71,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -222,9 +222,7 @@ fun PostGallery(
             } else {
                 GalleryPanelState.Immersive
             }
-            val panelVisible = panelVisibleFraction > 0f
             val currentItemIsVideo = mediaItems[pagerState.currentPage] is Paragraph.VideoInfo
-            val topControlsVisible = panelVisible || currentItemIsVideo
             val portraitPanelHeight = portraitExpandedPanelHeight * panelVisibleFraction
             val widePanelWidth = wideExpandedPanelWidth * panelVisibleFraction
             val togglePanel: () -> Unit = {
@@ -232,23 +230,23 @@ fun PostGallery(
                 coroutineScope.launch { panelDragState.animateTo(target) }
             }
 
+            val videoTopControlsFraction by animateFloatAsState(
+                targetValue = if (currentItemIsVideo) 1f else 0f,
+                animationSpec = tween(GalleryLayoutAnimationMillis),
+                label = "galleryVideoTopControls",
+            )
+            val topControlsFraction = maxOf(panelVisibleFraction, videoTopControlsFraction)
             val topControls: @Composable () -> Unit = {
-                AnimatedVisibility(
-                    visible = topControlsVisible,
-                    enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-                    exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
-                ) {
-                    GalleryTopControls(
-                        currentPage = pagerState.currentPage,
-                        pageCount = mediaItems.size,
-                        panelState = panelVisualState,
-                        isSaved = isSaved,
-                        isSaving = isSaving,
-                        onTogglePanel = togglePanel,
-                        onToggleSave = onToggleSave,
-                        onDismissRequest = onDismissRequest,
-                    )
-                }
+                GalleryTopControls(
+                    currentPage = pagerState.currentPage,
+                    pageCount = mediaItems.size,
+                    panelState = panelVisualState,
+                    isSaved = isSaved,
+                    isSaving = isSaving,
+                    onTogglePanel = togglePanel,
+                    onToggleSave = onToggleSave,
+                    onDismissRequest = onDismissRequest,
+                )
             }
             val mediaPager: @Composable (Modifier) -> Unit = { modifier ->
                 GalleryMediaPager(
@@ -284,10 +282,16 @@ fun PostGallery(
 
             if (useTwoPanes) {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        topControls()
-                        mediaPager(Modifier.weight(1f))
-                        thumbnailRail()
+                    GalleryTopOverlayLayout(
+                        visibility = topControlsFraction,
+                        topControls = topControls,
+                        modifier = Modifier.weight(1f),
+                    ) { topInset ->
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Spacer(modifier = Modifier.height(topInset))
+                            mediaPager(Modifier.weight(1f))
+                            thumbnailRail()
+                        }
                     }
                     GallerySupportingPanel(
                         dragState = panelDragState,
@@ -310,9 +314,17 @@ fun PostGallery(
                 }
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    topControls()
-                    mediaPager(Modifier.weight(1f))
-                    thumbnailRail()
+                    GalleryTopOverlayLayout(
+                        visibility = topControlsFraction,
+                        topControls = topControls,
+                        modifier = Modifier.weight(1f),
+                    ) { topInset ->
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Spacer(modifier = Modifier.height(topInset))
+                            mediaPager(Modifier.weight(1f))
+                            thumbnailRail()
+                        }
+                    }
                     GallerySupportingPanel(
                         dragState = panelDragState,
                         dragEnabled = true,
@@ -333,6 +345,46 @@ fun PostGallery(
         }
     }
 }
+
+/**
+ * Same approach as the timeline's overlay bars: the top controls stay composed and measured,
+ * slide out with [visibility], and the media below only receives the visible share of their
+ * height, so layout follows the panel fraction instead of a separate size animation.
+ */
+@Composable
+private fun GalleryTopOverlayLayout(
+    visibility: Float,
+    topControls: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (topInset: Dp) -> Unit,
+) {
+    SubcomposeLayout(modifier = modifier) { constraints ->
+        val controlsPlaceables = subcompose(GalleryOverlaySlot.TopControls) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        translationY = -size.height * (1f - visibility)
+                        alpha = visibility
+                    }
+                    .then(if (visibility == 0f) Modifier.clearAndSetSemantics {} else Modifier),
+            ) {
+                topControls()
+            }
+        }.map { it.measure(constraints.copy(minHeight = 0)) }
+        val controlsHeight = controlsPlaceables.maxOfOrNull { it.height } ?: 0
+
+        val contentPlaceables = subcompose(GalleryOverlaySlot.Content) {
+            content((controlsHeight * visibility).toDp())
+        }.map { it.measure(constraints) }
+
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            contentPlaceables.forEach { it.place(0, 0) }
+            controlsPlaceables.forEach { it.place(0, 0) }
+        }
+    }
+}
+
+private enum class GalleryOverlaySlot { TopControls, Content }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
