@@ -13,6 +13,7 @@ import tw.kevinzhang.data.CollectionRepositoryImpl
 import tw.kevinzhang.data.ReadingHistoryRepository
 import tw.kevinzhang.data.SavedPostRepository
 import tw.kevinzhang.data.SourceIdentityRepository
+import tw.kevinzhang.data.ThreadNovelModeRepository
 import tw.kevinzhang.data.domain.CollectionDao
 import tw.kevinzhang.data.domain.CollectionDatabase
 import tw.kevinzhang.data.domain.PostReadDao
@@ -40,6 +41,10 @@ abstract class DataModule {
     @Binds
     @Singleton
     abstract fun bindSourceIdentityRepository(impl: CollectionRepositoryImpl): SourceIdentityRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindThreadNovelModeRepository(impl: CollectionRepositoryImpl): ThreadNovelModeRepository
 
     companion object {
         @Provides

@@ -19,4 +19,14 @@ class ReadingPreferencesTest {
         assertEquals(ReplyDisplayMode.CONTEXTUAL, ReplyDisplayMode.fromStoredValue("tree"))
         assertEquals(ReadTrackingMode.POST_VISIBLE, ReadTrackingMode.fromStoredValue("on_open"))
     }
+
+    @Test
+    fun `novel theme cycles and invalid stored values fall back to defaults`() {
+        assertEquals(NovelTheme.PAPER, NovelTheme.NIGHT.next())
+        assertEquals(NovelTheme.NIGHT, NovelTheme.MOSS.next())
+        assertEquals(NovelTheme.NIGHT, NovelTheme.fromStoredValue("sepia"))
+        assertEquals(NOVEL_FONT_SIZE_DEFAULT, novelFontSizeFromStoredValue(null))
+        assertEquals(NOVEL_FONT_SIZE_DEFAULT, novelFontSizeFromStoredValue(NOVEL_FONT_SIZE_MAX + 2))
+        assertEquals(20, novelFontSizeFromStoredValue(20))
+    }
 }

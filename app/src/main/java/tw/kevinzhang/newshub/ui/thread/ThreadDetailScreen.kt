@@ -56,6 +56,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -141,6 +144,8 @@ fun ThreadDetailScreen(
     val isSaved by viewModel.isSaved.collectAsStateWithLifecycle()
     val isSavingScreenshots by viewModel.isSavingScreenshots.collectAsStateWithLifecycle()
     val authenticationRequiredNotice by viewModel.authenticationRequiredNotice.collectAsStateWithLifecycle()
+    val novelMode by viewModel.novelMode.collectAsStateWithLifecycle()
+    val readingPreferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val context = LocalContext.current
@@ -190,6 +195,18 @@ fun ThreadDetailScreen(
     var galleryRequest by remember { mutableStateOf<GalleryRequest?>(null) }
     var highlightedPostId by remember { mutableStateOf<String?>(null) }
     var preferencesMenuExpanded by remember { mutableStateOf(false) }
+    val novelActive = novelMode && thread != null
+    val novelPalette = readingPreferences.novelTheme.palette
+    val novelListState = rememberLazyListState()
+    var novelControlsVisible by remember(novelActive) { mutableStateOf(false) }
+    val novelReading = remember(thread?.posts, novelActive) {
+        if (novelActive) buildNovelReading(thread?.posts.orEmpty()) else null
+    }
+    NovelSystemBars(
+        active = novelActive,
+        hidden = novelActive && !novelControlsVisible,
+        lightBars = !readingPreferences.novelTheme.isDark,
+    )
 
     val displayedPosts = remember(thread?.posts, replyDisplayMode) {
         val posts = thread?.posts.orEmpty()
@@ -298,246 +315,297 @@ fun ThreadDetailScreen(
         }
     }
 
+    val threadTopBar: @Composable (NovelPalette?) -> Unit = { palette ->
+        TopAppBar(
+            colors = palette?.let {
+                TopAppBarDefaults.topAppBarColors(
+                    containerColor = it.chrome,
+                    titleContentColor = it.ink,
+                    navigationIconContentColor = it.ink,
+                    actionIconContentColor = it.ink,
+                )
+            } ?: TopAppBarDefaults.topAppBarColors(),
+            title = {
+                Text(
+                    text = sourceBoardLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette?.ink ?: Futaba.Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            navigationIcon = {
+                IconButton(onClick = onNavigateUp) {
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                    )
+                }
+            },
+            actions = {
+                if (isSavingScreenshots) {
+                    Box(
+                        modifier = Modifier.size(48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = { viewModel.requestToggleSave() },
+                        enabled = !isLoading,
+                    ) {
+                        Icon(
+                            imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = if (isSaved) "取消收藏" else "收藏貼文",
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { openChooserVisible = true },
+                    enabled = thread != null && !isLoading,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.OpenInBrowser,
+                        contentDescription = "開啟原文",
+                    )
+                }
+                Box {
+                    IconButton(onClick = { preferencesMenuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "閱讀顯示設定",
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = preferencesMenuExpanded,
+                        onDismissRequest = { preferencesMenuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("小說模式") },
+                            leadingIcon = {
+                                if (novelMode) Icon(Icons.Default.Check, contentDescription = null)
+                            },
+                            onClick = {
+                                viewModel.setNovelMode(!novelMode)
+                                preferencesMenuExpanded = false
+                            },
+                        )
+                        HorizontalDivider()
+                        if (!novelMode) {
+                            DropdownMenuItem(
+                                text = { Text("時間序＋脈絡跳轉") },
+                                leadingIcon = {
+                                    if (replyDisplayMode == ReplyDisplayMode.CONTEXTUAL) {
+                                        Icon(Icons.Default.Check, contentDescription = null)
+                                    }
+                                },
+                                onClick = {
+                                    viewModel.setReplyDisplayMode(ReplyDisplayMode.CONTEXTUAL)
+                                    preferencesMenuExpanded = false
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("FB留言風格") },
+                                leadingIcon = {
+                                    if (replyDisplayMode == ReplyDisplayMode.NESTED) {
+                                        Icon(Icons.Default.Check, contentDescription = null)
+                                    }
+                                },
+                                onClick = {
+                                    viewModel.setReplyDisplayMode(ReplyDisplayMode.NESTED)
+                                    preferencesMenuExpanded = false
+                                },
+                            )
+                            HorizontalDivider()
+                        }
+                        DropdownMenuItem(
+                            text = { Text("滑過貼文才算已讀") },
+                            leadingIcon = {
+                                if (readTrackingMode == ReadTrackingMode.POST_VISIBLE) {
+                                    Icon(Icons.Default.Check, contentDescription = null)
+                                }
+                            },
+                            onClick = {
+                                viewModel.setReadTrackingMode(ReadTrackingMode.POST_VISIBLE)
+                                preferencesMenuExpanded = false
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("進入串就算已讀") },
+                            leadingIcon = {
+                                if (readTrackingMode == ReadTrackingMode.THREAD_OPENED) {
+                                    Icon(Icons.Default.Check, contentDescription = null)
+                                }
+                            },
+                            onClick = {
+                                viewModel.setReadTrackingMode(ReadTrackingMode.THREAD_OPENED)
+                                preferencesMenuExpanded = false
+                            },
+                        )
+                    }
+                }
+            }
+        )
+    }
+
     Box(modifier = Modifier
         .fillMaxSize()
         .swipeToGoBack(onNavigateUp)) {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = sourceBoardLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Futaba.Ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateUp) {
-                            Icon(
-                                imageVector = Icons.Outlined.ArrowBack,
-                                contentDescription = "Back",
-                            )
-                        }
-                    },
-                    actions = {
-                        if (isSavingScreenshots) {
-                            Box(
-                                modifier = Modifier.size(48.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            }
-                        } else {
-                            IconButton(
-                                onClick = { viewModel.requestToggleSave() },
-                                enabled = !isLoading,
-                            ) {
-                                Icon(
-                                    imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                    contentDescription = if (isSaved) "取消收藏" else "收藏貼文",
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { openChooserVisible = true },
-                            enabled = thread != null && !isLoading,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.OpenInBrowser,
-                                contentDescription = "開啟原文",
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { preferencesMenuExpanded = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "閱讀顯示設定",
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = preferencesMenuExpanded,
-                                onDismissRequest = { preferencesMenuExpanded = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("時間序＋脈絡跳轉") },
-                                    leadingIcon = {
-                                        if (replyDisplayMode == ReplyDisplayMode.CONTEXTUAL) {
-                                            Icon(Icons.Default.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.setReplyDisplayMode(ReplyDisplayMode.CONTEXTUAL)
-                                        preferencesMenuExpanded = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("FB留言風格") },
-                                    leadingIcon = {
-                                        if (replyDisplayMode == ReplyDisplayMode.NESTED) {
-                                            Icon(Icons.Default.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.setReplyDisplayMode(ReplyDisplayMode.NESTED)
-                                        preferencesMenuExpanded = false
-                                    },
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("滑過貼文才算已讀") },
-                                    leadingIcon = {
-                                        if (readTrackingMode == ReadTrackingMode.POST_VISIBLE) {
-                                            Icon(Icons.Default.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.setReadTrackingMode(ReadTrackingMode.POST_VISIBLE)
-                                        preferencesMenuExpanded = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("進入串就算已讀") },
-                                    leadingIcon = {
-                                        if (readTrackingMode == ReadTrackingMode.THREAD_OPENED) {
-                                            Icon(Icons.Default.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.setReadTrackingMode(ReadTrackingMode.THREAD_OPENED)
-                                        preferencesMenuExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                )
+                if (!novelActive) threadTopBar(null)
             },
+            containerColor = if (novelActive) novelPalette.page else MaterialTheme.colorScheme.background,
+            contentWindowInsets = if (novelActive) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { padding ->
+            if (novelActive && novelReading != null) {
+                NovelReader(
+                    reading = novelReading,
+                    threadTitle = thread?.title,
+                    theme = readingPreferences.novelTheme,
+                    fontSize = readingPreferences.novelFontSize,
+                    readPostIds = readPostIds,
+                    paging = threadPaging,
+                    isRefreshing = isLoading,
+                    alwaysUseRawImage = alwaysUseRawImage,
+                    listState = novelListState,
+                    controlsVisible = novelControlsVisible,
+                    onToggleControls = { novelControlsVisible = !novelControlsVisible },
+                    onThemeChange = viewModel::setNovelTheme,
+                    onFontSizeChange = viewModel::setNovelFontSize,
+                    onLoadMore = viewModel::loadMorePosts,
+                    onSectionReached = { postId ->
+                        if (readTrackingMode == ReadTrackingMode.POST_VISIBLE) viewModel.markPostRead(postId)
+                    },
+                    onMediaClick = { postId, index -> galleryRequest = GalleryRequest(postId, index) },
+                    onReplyToClick = onReplyToClick,
+                    topBar = { threadTopBar(novelPalette) },
+                )
+            } else {
+                PullToRefreshBox(
+                    isRefreshing = isLoading,
+                    onRefresh = { viewModel.refresh() },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                ) {
 
-            PullToRefreshBox(
-                isRefreshing = isLoading,
-                onRefresh = { viewModel.refresh() },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            ) {
-
-                Box(modifier = Modifier.fillMaxSize()) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 840.dp)
-                            .align(Alignment.TopCenter),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                    ) {
-                        val hasErrorNotice = loadError != null && thread != null
-                        if (hasErrorNotice) {
-                            item(key = "refresh-error") {
-                                ErrorNotice(message = loadError.orEmpty(), onRetry = viewModel::refresh)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 840.dp)
+                                .align(Alignment.TopCenter),
+                            contentPadding = PaddingValues(bottom = 16.dp),
+                        ) {
+                            val hasErrorNotice = loadError != null && thread != null
+                            if (hasErrorNotice) {
+                                item(key = "refresh-error") {
+                                    ErrorNotice(message = loadError.orEmpty(), onRetry = viewModel::refresh)
+                                }
                             }
-                        }
-                        itemsIndexed(
-                            listEntries,
-                            key = { _, entry -> entry.key },
-                            contentType = { _, entry -> entry.contentType },
-                        ) { index, entry ->
-                            val threadedPost = entry.post
-                            val post = threadedPost.post
-                            val isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id
-                            val groupModifier = if (entry.startsGroup && (index > 0 || hasErrorNotice)) {
-                                Modifier.padding(top = PostSpacing)
-                            } else {
-                                Modifier
-                            }
-                            when (entry) {
-                                is ThreadListEntry.PostEntry -> ExtPostCard(
-                                    modifier = groupModifier,
-                                    post = post,
-                                    title = thread?.title,
-                                    actualDepth = threadedPost.actualDepth,
-                                    visualDepth = threadedPost.visualDepth,
-                                    nextVisualDepth = threadedPost.nextVisualDepth,
-                                    endsGroup = entry.endsGroup,
-                                    isOriginalPost = isOriginalPost,
-                                    isRead = post.id in readPostIds,
-                                    isHighlighted = post.id == highlightedPostId,
-                                    onHighlightDone = {
-                                        if (post.id == highlightedPostId) highlightedPostId = null
-                                    },
-                                    alwaysUseRawImage = alwaysUseRawImage,
-                                    onShowReplies = { repliesDialogForPostId = post.id },
-                                    onReplyToClick = onReplyToClick,
-                                    onMediaClick = { startIndex ->
-                                        galleryRequest = GalleryRequest(post.id, startIndex)
-                                    },
-                                )
-
-                                is ThreadListEntry.CommentEntry -> PostCommentBlock(
-                                    threadedPost = threadedPost,
-                                    isOriginalPost = isOriginalPost,
-                                    endsGroup = entry.endsGroup,
-                                ) {
-                                    CommentRowView(
-                                        row = entry.row,
-                                        isLoading = entry.row is CommentRow.More &&
-                                            entry.row.continuation.token in
-                                            commentStates[post.id]?.loadingContinuationTokens.orEmpty(),
+                            itemsIndexed(
+                                listEntries,
+                                key = { _, entry -> entry.key },
+                                contentType = { _, entry -> entry.contentType },
+                            ) { index, entry ->
+                                val threadedPost = entry.post
+                                val post = threadedPost.post
+                                val isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id
+                                val groupModifier = if (entry.startsGroup && (index > 0 || hasErrorNotice)) {
+                                    Modifier.padding(top = PostSpacing)
+                                } else {
+                                    Modifier
+                                }
+                                when (entry) {
+                                    is ThreadListEntry.PostEntry -> ExtPostCard(
+                                        modifier = groupModifier,
+                                        post = post,
+                                        title = thread?.title,
+                                        actualDepth = threadedPost.actualDepth,
+                                        visualDepth = threadedPost.visualDepth,
+                                        nextVisualDepth = threadedPost.nextVisualDepth,
+                                        endsGroup = entry.endsGroup,
+                                        isOriginalPost = isOriginalPost,
+                                        isRead = post.id in readPostIds,
+                                        isHighlighted = post.id == highlightedPostId,
+                                        onHighlightDone = {
+                                            if (post.id == highlightedPostId) highlightedPostId = null
+                                        },
                                         alwaysUseRawImage = alwaysUseRawImage,
-                                        onLoadContinuation = { continuation ->
-                                            viewModel.loadCommentContinuation(post.id, continuation)
+                                        onShowReplies = { repliesDialogForPostId = post.id },
+                                        onReplyToClick = onReplyToClick,
+                                        onMediaClick = { startIndex ->
+                                            galleryRequest = GalleryRequest(post.id, startIndex)
                                         },
                                     )
-                                }
 
-                                is ThreadListEntry.LoadMoreEntry -> PostCommentBlock(
-                                    threadedPost = threadedPost,
-                                    isOriginalPost = isOriginalPost,
-                                    endsGroup = entry.endsGroup,
-                                ) {
-                                    if (entry.isLoading) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .padding(top = 4.dp),
-                                            strokeWidth = 2.dp,
+                                    is ThreadListEntry.CommentEntry -> PostCommentBlock(
+                                        threadedPost = threadedPost,
+                                        isOriginalPost = isOriginalPost,
+                                        endsGroup = entry.endsGroup,
+                                    ) {
+                                        CommentRowView(
+                                            row = entry.row,
+                                            isLoading = entry.row is CommentRow.More &&
+                                                entry.row.continuation.token in
+                                                commentStates[post.id]?.loadingContinuationTokens.orEmpty(),
+                                            alwaysUseRawImage = alwaysUseRawImage,
+                                            onLoadContinuation = { continuation ->
+                                                viewModel.loadCommentContinuation(post.id, continuation)
+                                            },
                                         )
-                                    } else {
-                                        TextButton(
-                                            onClick = { viewModel.loadMoreComments(post.id) },
-                                            contentPadding = PaddingValues(0.dp),
-                                        ) { LabelSmallText(text = "載入更多留言") }
+                                    }
+
+                                    is ThreadListEntry.LoadMoreEntry -> PostCommentBlock(
+                                        threadedPost = threadedPost,
+                                        isOriginalPost = isOriginalPost,
+                                        endsGroup = entry.endsGroup,
+                                    ) {
+                                        if (entry.isLoading) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .padding(top = 4.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                        } else {
+                                            TextButton(
+                                                onClick = { viewModel.loadMoreComments(post.id) },
+                                                contentPadding = PaddingValues(0.dp),
+                                            ) { LabelSmallText(text = "載入更多留言") }
+                                        }
                                     }
                                 }
                             }
-                        }
-                        if (thread != null) {
-                            item(key = "thread-footer") {
-                                ThreadPagingFooter(
-                                    modifier = Modifier.padding(top = PostSpacing),
-                                    paging = threadPaging,
-                                    isRefreshing = isLoading,
-                                    onLoadMore = viewModel::loadMorePosts,
-                                )
+                            if (thread != null) {
+                                item(key = "thread-footer") {
+                                    ThreadPagingFooter(
+                                        modifier = Modifier.padding(top = PostSpacing),
+                                        paging = threadPaging,
+                                        isRefreshing = isLoading,
+                                        onLoadMore = viewModel::loadMorePosts,
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    when {
-                        thread == null && isLoading -> CircularProgressIndicator(
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                        thread == null && loadError != null -> ErrorState(
-                            message = loadError.orEmpty(),
-                            onRetry = viewModel::refresh,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
+                        when {
+                            thread == null && isLoading -> CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                            thread == null && loadError != null -> ErrorState(
+                                message = loadError.orEmpty(),
+                                onRetry = viewModel::refresh,
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        }
                     }
                 }
             }

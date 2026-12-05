@@ -23,6 +23,7 @@ import tw.kevinzhang.data.ReadingHistoryRepository
 import tw.kevinzhang.data.SavedPostRepository
 import tw.kevinzhang.data.SavedPostAssetStore
 import tw.kevinzhang.data.SourceIdentityRepository
+import tw.kevinzhang.data.ThreadNovelModeRepository
 import tw.kevinzhang.data.domain.CanonicalSourceIdentities
 import tw.kevinzhang.data.domain.SourceResolution
 import tw.kevinzhang.data.domain.ParagraphListConverter
@@ -39,7 +40,9 @@ import tw.kevinzhang.extension_api.model.ThreadPage
 import tw.kevinzhang.extension_api.model.ThreadPageMetadata
 import tw.kevinzhang.extension_api.model.ThreadSummary
 import tw.kevinzhang.extension_loader.ExtensionLoader
+import tw.kevinzhang.newshub.data.NovelTheme
 import tw.kevinzhang.newshub.data.PreferenceStore
+import tw.kevinzhang.newshub.data.ReadingPreferences
 import tw.kevinzhang.newshub.data.ReadTrackingMode
 import tw.kevinzhang.newshub.data.ReplyDisplayMode
 import tw.kevinzhang.newshub.auth.SourceSessionManager
@@ -62,6 +65,7 @@ class ThreadDetailViewModel @Inject constructor(
     private val savedPostRepository: SavedPostRepository,
     private val savedPostAssetStore: SavedPostAssetStore,
     private val sourceIdentityRepository: SourceIdentityRepository,
+    private val novelModeRepository: ThreadNovelModeRepository,
     private val sessionManager: SourceSessionManager,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -113,6 +117,14 @@ class ThreadDetailViewModel @Inject constructor(
             SharingStarted.WhileSubscribed(5_000),
             ReadTrackingMode.POST_VISIBLE,
         )
+
+    val novelMode: StateFlow<Boolean> = novelModeRepository
+        .observeNovelMode(sourceKey, threadId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val readingPreferences: StateFlow<ReadingPreferences> = preferenceStore.observable
+        .map { it.readingPreferences }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingPreferences())
 
     val readPostIds: StateFlow<Set<String>> = historyRepository
         .observeReadPostIds(sourceKey, threadId)
@@ -412,6 +424,18 @@ class ThreadDetailViewModel @Inject constructor(
 
     fun setReadTrackingMode(mode: ReadTrackingMode) {
         viewModelScope.launch { preferenceStore.setReadTrackingMode(mode) }
+    }
+
+    fun setNovelMode(enabled: Boolean) {
+        viewModelScope.launch { novelModeRepository.setNovelMode(sourceKey, threadId, enabled) }
+    }
+
+    fun setNovelTheme(theme: NovelTheme) {
+        viewModelScope.launch { preferenceStore.setNovelTheme(theme) }
+    }
+
+    fun setNovelFontSize(sizeSp: Int) {
+        viewModelScope.launch { preferenceStore.setNovelFontSize(sizeSp) }
     }
 
     fun markPostRead(postId: String) {

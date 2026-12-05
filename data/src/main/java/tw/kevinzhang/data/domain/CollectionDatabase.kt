@@ -14,8 +14,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedPostEntity::class,
         PostReadEntity::class,
         SourceIdentityEntity::class,
+        ThreadNovelModeEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 @TypeConverters(ParagraphListConverter::class, SourceResolutionConverter::class)
@@ -25,6 +26,7 @@ abstract class CollectionDatabase : RoomDatabase() {
     abstract fun savedPostDao(): SavedPostDao
     abstract fun postReadDao(): PostReadDao
     abstract fun sourceIdentityDao(): SourceIdentityDao
+    abstract fun threadNovelModeDao(): ThreadNovelModeDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -194,6 +196,27 @@ abstract class CollectionDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `thread_novel_modes` (
+                        `sourceKey` TEXT NOT NULL,
+                        `threadId` TEXT NOT NULL,
+                        `enabledAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`sourceKey`, `threadId`),
+                        FOREIGN KEY(`sourceKey`) REFERENCES `source_identities`(`sourceKey`)
+                            ON UPDATE CASCADE ON DELETE RESTRICT
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_thread_novel_modes_sourceKey` " +
+                        "ON `thread_novel_modes` (`sourceKey`)",
+                )
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_4,
@@ -202,6 +225,7 @@ abstract class CollectionDatabase : RoomDatabase() {
             MIGRATION_6_7,
             MIGRATION_7_8,
             MIGRATION_8_9,
+            MIGRATION_9_10,
         )
     }
 }
