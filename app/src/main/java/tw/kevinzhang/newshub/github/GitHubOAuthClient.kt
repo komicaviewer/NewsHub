@@ -32,8 +32,13 @@ class GitHubOAuthClient(private val http: GitHubHttp, val clientId: String,
             val wait = interval * 1000
             if (now() + wait >= challenge.expiresAt) break
             delay(wait)
-            val json = post("oauth/access_token", FormBody.Builder().add("client_id", clientId)
-                .add("device_code", challenge.deviceCode).add("grant_type", "urn:ietf:params:oauth:grant-type:device_code").build())
+            // The app is usually in the background here, where a request can fail; keep polling until expiry.
+            val json = try {
+                post("oauth/access_token", FormBody.Builder().add("client_id", clientId)
+                    .add("device_code", challenge.deviceCode).add("grant_type", "urn:ietf:params:oauth:grant-type:device_code").build())
+            } catch (e: GitHubFailure) {
+                if (e.transient) continue else throw e
+            }
             when (json.get("error")?.asString) {
                 "authorization_pending" -> Unit
                 "slow_down" -> interval = maxOf(interval + 5, json.get("interval")?.asLong ?: 0)

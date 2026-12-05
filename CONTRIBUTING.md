@@ -12,9 +12,7 @@ NewsHub/
 ├── extension-api/         # Source API + bounded AIDL/PFD isolated-service protocol
 ├── extension-loader/      # Discovers, verifies, and binds isolated Source services
 ├── marketplace/           # Extension repo parsing, APK download, install state
-├── collection/            # Room DB: user collections, board subscriptions, reading history, saved posts
-├── gamer-api/             # HTTP client for Bahamut Gamer (being phased out as built-in)
-└── komica-api/            # HTTP client for Komica boards
+└── data/                  # Room DB: user collections, board subscriptions, reading history, saved posts
 ```
 
 ---
@@ -103,7 +101,7 @@ icon/<iconName>
 |---------------------|------------------------------------------------------------------------------------------------|
 | `ExtensionModule`   | `ExtensionLoader`                                                                              |
 | `MarketplaceModule` | `Gson`, `MarketplaceRepository`                                                                |
-| `CollectionModule`  | Collection/history/saved repositories, `SourceIdentityRepository`, Room DB (version 8) |
+| `DataModule`        | Collection/history/saved repositories, `SourceIdentityRepository`, Room DB (version 9) |
 | `AppModule`         | `authDataStore`, `@Named("repoDataStore")`, `ImageLoader`, `ApplicationScope`                  |
 | `RepoModule`        | `RepoRepository`                                                                               |
 | `NetworkModule`     | Host-only broker `OkHttpClient`; never passed to extension code                                |
@@ -118,6 +116,8 @@ Navigation lives in `AppScreen.kt` + `AppNavigation.kt`. Bottom nav routes:
 |-------|--------|-----------|
 | `collections` | CollectionTimelineScreen | CollectionTimelineViewModel |
 | `boards` | BoardsScreen | BoardsViewModel |
+| `marketplace` | Extension marketplace | — |
+| `manage_repos` | Repository management | — |
 | `settings` (nested graph) | SettingsScreen | — |
 
 `settings` nested graph (startDestination: `settings_home`):
@@ -125,6 +125,7 @@ Navigation lives in `AppScreen.kt` + `AppNavigation.kt`. Bottom nav routes:
 | Route | Screen | ViewModel |
 |-------|--------|-----------|
 | `settings_home` | SettingsScreen | — |
+| `reading_preferences` | Reading preferences | — |
 | `reading_history` | ReadingHistoryScreen | ReadingHistoryViewModel |
 | `saved_posts` | SavedPostsScreen | SavedPostsViewModel |
 | `saved_post_detail` | SavedPostDetailScreen | SavedPostDetailViewModel |
@@ -147,16 +148,14 @@ Sub-screens (pushed on stack):
 | `komicaviewer/extensions-source` | Source code for third-party extensions (modelled after keiyoushi, **flat `src/<name>/`**, no language subdirs) |
 | `komicaviewer/extensions` | Published `repo.json`, `index.min.json`, `apk/`, and `icon/` read by Marketplace |
 
-CI/CD first builds/tests without secrets, then signs each bundle in its own
-protected environment. Each `extension-sign-<module>` environment owns only that
-bundle's signing material. Distribution credentials are exposed only to the final
-publishing step.
+Neither repository uses GitHub Actions. Publishing runs on GCP Cloud Build; the extension
+release procedure is documented in the `komicaviewer/extensions-source` README.
 
 ---
 
-## collection Module — Room DB Schema
+## data Module — Room DB Schema
 
-`CollectionDatabase` version 8. Identity-bearing tables use canonical
+`CollectionDatabase` version 9. Identity-bearing tables use canonical
 `sourceKey`, never a naked Source ID:
 
 | Table | Entity | Purpose |
@@ -166,6 +165,7 @@ publishing step.
 | `board_subscriptions` | `BoardSubscriptionEntity` | Boards subscribed per collection and Source identity |
 | `reading_history` | `ReadingHistoryEntity` | Thread read history keyed by Source identity + thread |
 | `saved_posts` | `SavedPostEntity` | Bookmarked threads with contained opaque asset references |
+| `post_read_states` | `PostReadEntity` | Posts that entered the read viewport, keyed by Source identity + thread + post |
 
 `ReadingHistoryEntity` and `SavedPostEntity` both mirror `ThreadSummary` fields. `previewContent` stored as JSON via `ParagraphListConverter` (Gson). Both expose `toThreadSummary()` for direct use with `ThreadSummaryCard`.
 
