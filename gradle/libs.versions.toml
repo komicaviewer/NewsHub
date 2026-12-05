@@ -116,6 +116,7 @@ coroutines-okhttp = { group = "ru.gildor.coroutines", name = "kotlin-coroutines-
 # Image Loading
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 coil-video = { group = "io.coil-kt", name = "coil-video", version.ref = "coil" }
+coil-gif = { group = "io.coil-kt", name = "coil-gif", version.ref = "coil" }
 
 # UI
 reorderable = { group = "sh.calvin.reorderable", name = "reorderable", version.ref = "reorderable" }
@@ -149,6 +150,7 @@ okhttp = [
 coil = [
     "coil-compose",
     "coil-video",
+    "coil-gif",
 ]
 
 [plugins]

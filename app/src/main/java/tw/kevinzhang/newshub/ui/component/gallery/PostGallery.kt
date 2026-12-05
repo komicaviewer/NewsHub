@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -87,11 +88,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import kotlinx.coroutines.launch
 import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Post
 import tw.kevinzhang.newshub.ui.component.Small
 import tw.kevinzhang.newshub.ui.component.View
+import tw.kevinzhang.newshub.ui.component.animated
 import tw.kevinzhang.newshub.ui.component.mediaUrlOrNull
 
 private val MediaCanvas = Color(0xFF08070A)
@@ -417,8 +420,12 @@ private fun GalleryMediaPager(
                         loaded = loaded,
                         onZoomedChange = onZoomedChange,
                     ) {
+                        val context = LocalContext.current
+                        val model = mediaUrlOrNull(item.raw)
                         AsyncImage(
-                            model = mediaUrlOrNull(item.raw),
+                            model = remember(model) {
+                                model?.let { ImageRequest.Builder(context).data(it).animated(it).build() }
+                            },
                             contentDescription = "媒體 ${page + 1}，共 ${mediaItems.size} 個",
                             onSuccess = { loaded = true },
                         )
