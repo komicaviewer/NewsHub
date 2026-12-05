@@ -82,7 +82,7 @@ class BoardsViewModel @Inject constructor(
     private val pool = BoardCatalogControllerPool(catalogCache, viewModelScope,
         onInvalidated = { source, failure ->
             if (failure.code == tw.kevinzhang.extension_api.SourceFailureCode.TRUST_INACTIVE) sessionManager.invalidateCatalogContext(source.id)
-            else sessionManager.markExpired(source.id)
+            else sessionManager.markExpired(source.id, keepAnonymousCatalog = false)
         }, onChanged = { publishCatalogs() })
     private val controllers get() = pool.controllers
 
@@ -102,6 +102,7 @@ class BoardsViewModel @Inject constructor(
                 Triple(sources, authStates, contexts)
             }.collect { (sources, authStates, contexts) ->
                 installedSources = sources
+                sessionManager.resumeAnonymousCatalogs(sources)
                 validatedSources.retainAll(sources.toSet())
                 sources.forEach { source ->
                     if (source is AuthenticatedSource && authStates[source.id] == AuthState.Unknown && validatedSources.add(source)) launch {
