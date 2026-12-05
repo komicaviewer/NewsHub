@@ -4,7 +4,8 @@ import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Post
 import java.net.URLEncoder
 
-fun String.encode(): String? = URLEncoder.encode(this, "utf-8")
+// Navigation decodes arguments with Uri.decode, which leaves '+' as is; URLEncoder emits '+' for spaces.
+fun String.encode(): String = URLEncoder.encode(this, "utf-8").replace("+", "%20")
 
 fun List<Post>.filterRepliesBy(threadId: String?): List<Post> {
     return if (threadId == null)
