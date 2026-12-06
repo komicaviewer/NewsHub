@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
@@ -89,6 +91,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -796,6 +799,7 @@ private fun QuotePreviewContent(post: Post, alwaysUseRawImage: Boolean) {
         ParagraphsContent(
             paragraphs = nonMediaParagraphs,
             alwaysUseRawImage = alwaysUseRawImage,
+            spacing = 8.dp,
         )
         mediaModel?.let { model ->
             AsyncImage(
@@ -1254,6 +1258,7 @@ private fun OriginalPostBody(
             alwaysUseRawImage = alwaysUseRawImage,
             onReplyToClick = onReplyToClick,
             onMediaClick = onMediaClick,
+            spacing = 10.dp,
         )
         PostCitations(post.replyCount, onShowReplies)
     }
@@ -1289,6 +1294,7 @@ private fun ReplyPostBody(
                 alwaysUseRawImage = alwaysUseRawImage,
                 onReplyToClick = onReplyToClick,
                 onMediaClick = onMediaClick,
+                spacing = 6.dp,
             )
             PostCitations(post.replyCount, onShowReplies)
         }
@@ -1424,26 +1430,34 @@ private fun ParagraphsContent(
     onReplyToClick: ((String) -> Unit)? = null,
     onMediaClick: ((index: Int) -> Unit)? = null,
     useSmallText: Boolean = false,
+    spacing: Dp = 0.dp,
 ) {
-    var mediaIndex = 0
-    paragraphs.forEach { paragraph ->
-        when (paragraph) {
-            is Paragraph.Text -> if (useSmallText) paragraph.Small() else paragraph.View()
-            is Paragraph.RichText -> if (useSmallText) paragraph.Small() else paragraph.View()
-            is Paragraph.Quote -> paragraph.Small()
-            is Paragraph.ReplyTo -> if (useSmallText) paragraph.Small() else paragraph.View(onReplyToClick)
-            is Paragraph.Link -> if (useSmallText) paragraph.Small() else paragraph.View()
-            is Paragraph.ImageInfo -> {
-                val index = mediaIndex++
-                paragraph.View(
-                    alwaysUseRawImage,
-                    onClick = onMediaClick?.let { cb -> { cb(index) } },
-                    maxHeight = if (useSmallText) CommentImageMaxHeight else null,
-                )
-            }
-            is Paragraph.VideoInfo -> {
-                val index = mediaIndex++
-                paragraph.View(onClick = onMediaClick?.let { cb -> { cb(index) } })
+    // One container per post or comment: selection across recycled LazyColumn rows is unreliable.
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+            var mediaIndex = 0
+            paragraphs.forEach { paragraph ->
+                when (paragraph) {
+                    is Paragraph.Text -> if (useSmallText) paragraph.Small() else paragraph.View()
+                    is Paragraph.RichText -> if (useSmallText) paragraph.Small() else paragraph.View()
+                    is Paragraph.Quote -> paragraph.Small()
+                    is Paragraph.ReplyTo -> DisableSelection {
+                    if (useSmallText) paragraph.Small() else paragraph.View(onReplyToClick)
+                }
+                    is Paragraph.Link -> if (useSmallText) paragraph.Small() else paragraph.View()
+                    is Paragraph.ImageInfo -> {
+                        val index = mediaIndex++
+                        paragraph.View(
+                            alwaysUseRawImage,
+                            onClick = onMediaClick?.let { cb -> { cb(index) } },
+                            maxHeight = if (useSmallText) CommentImageMaxHeight else null,
+                        )
+                    }
+                    is Paragraph.VideoInfo -> {
+                        val index = mediaIndex++
+                        paragraph.View(onClick = onMediaClick?.let { cb -> { cb(index) } })
+                    }
+                }
             }
         }
     }

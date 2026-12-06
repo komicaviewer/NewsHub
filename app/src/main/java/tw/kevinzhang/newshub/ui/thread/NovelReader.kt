@@ -14,6 +14,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -484,11 +485,13 @@ private fun NovelBlockView(
     indent: Boolean = true,
 ) {
     when (block) {
-        is NovelBlock.Prose -> Text(
-            text = block.text,
-            modifier = modifier.fillMaxWidth(),
-            style = novelProseStyle(fontSize, color, indent),
-        )
+        is NovelBlock.Prose -> SelectionContainer(modifier = modifier) {
+            Text(
+                text = block.text,
+                modifier = Modifier.fillMaxWidth(),
+                style = novelProseStyle(fontSize, color, indent),
+            )
+        }
 
         is NovelBlock.Embedded -> Box(modifier = modifier.padding(vertical = 8.dp)) {
             val onClick = block.mediaIndex?.let { index -> { onMediaClick(post.id, index) } }

@@ -3,7 +3,8 @@ package tw.kevinzhang.newshub.ui.component
 import androidx.compose.ui.draw.clip
 import tw.kevinzhang.newshub.ui.theme.Futaba
 import androidx.compose.foundation.background
-import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,12 +40,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -458,6 +464,9 @@ private fun RichTextParagraph(
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val uriHandler = LocalUriHandler.current
+    // Releasing a long press (text selection) on a link also fires its listener; ignore those.
+    val longPressTimeout = LocalViewConfiguration.current.longPressTimeoutMillis
+    var heldMillis by remember { mutableLongStateOf(0L) }
     val text = buildAnnotatedString {
         runs.forEach { run ->
             val start = length
@@ -477,12 +486,18 @@ private fun RichTextParagraph(
                     end = end,
                 )
                 run.linkUrl?.takeIf(String::isNotBlank)?.let { url ->
-                    addStringAnnotation(tag = RICH_TEXT_URL_TAG, annotation = url, start = start, end = end)
+                    addLink(
+                        LinkAnnotation.Clickable(tag = url) {
+                            if (heldMillis < longPressTimeout) openExternalLink(url, uriHandler::openUri)
+                        },
+                        start = start,
+                        end = end,
+                    )
                 }
             }
         }
     }
-    ClickableText(
+    Text(
         text = text,
         style = if (layout == RichTextLayout.PREFORMATTED_WRAP) {
             style.copy(fontFamily = FontFamily.Monospace)
@@ -490,16 +505,18 @@ private fun RichTextParagraph(
             style
         },
         softWrap = true,
-        onClick = { offset ->
-            text.getStringAnnotations(RICH_TEXT_URL_TAG, offset, offset)
-                .firstOrNull()
-                ?.item
-                ?.let { openExternalLink(it, uriHandler::openUri) }
+        modifier = Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                heldMillis = 0L
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    heldMillis = event.changes.first().uptimeMillis - down.uptimeMillis
+                } while (event.changes.any { it.pressed })
+            }
         },
     )
 }
-
-private const val RICH_TEXT_URL_TAG = "rich_text_url"
 
 private fun RichTextColor.resolveForTheme(
     isDark: Boolean,
