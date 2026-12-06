@@ -64,20 +64,25 @@ class RepoRepositoryImpl @Inject constructor(
     }
 
     override suspend fun setRepositoryDomainState(domainId: String, state: RepositoryDomainState) {
-        // A revoked repository can never be restored. Delete its credential before persisting the
-        // revocation so a storage failure cannot leave a revoked secret behind.
-        if (state == RepositoryDomainState.REVOKED) credentialStore.deleteCredential(domainId)
         dataStore.edit { preferences ->
             val current = currentDomains(preferences)
             val domain = current.singleOrNull { it.id == domainId }
                 ?: error("Unknown repository source")
             require(!domain.isBuiltin) { "The built-in repository cannot be changed" }
-            require(domain.state != RepositoryDomainState.REVOKED || state == RepositoryDomainState.REVOKED) {
-                "A revoked repository cannot be restored"
-            }
             preferences[REPOSITORY_DOMAINS_KEY] = encodeRepositoryDomains(
                 current.map { if (it.id == domainId) it.copy(state = state) else it },
             )
+        }
+    }
+
+    override suspend fun removeRepositoryDomain(domainId: String) {
+        require(domainId != RepositoryDomains.OFFICIAL_ID) { "The built-in repository cannot be removed" }
+        // Delete the credential first so a storage failure cannot leave a secret behind a removed source.
+        credentialStore.deleteCredential(domainId)
+        dataStore.edit { preferences ->
+            val current = currentDomains(preferences)
+            check(current.any { it.id == domainId }) { "Unknown repository source" }
+            preferences[REPOSITORY_DOMAINS_KEY] = encodeRepositoryDomains(current.filterNot { it.id == domainId })
         }
     }
 
@@ -92,7 +97,7 @@ class RepoRepositoryImpl @Inject constructor(
             it.canonicalBaseUrl == url.trim().trimEnd('/')
         } ?: return
         if (!domain.isBuiltin) {
-            setRepositoryDomainState(domain.id, RepositoryDomainState.REVOKED)
+            removeRepositoryDomain(domain.id)
         }
     }
 
@@ -137,6 +142,8 @@ internal fun decodeRepositoryDomains(value: String): List<RepositoryDomain> {
     return array.mapNotNull { element ->
         runCatching {
             val item = element.asJsonObject
+            // Revoking was replaced by removing; a source revoked by an older version is gone.
+            check(item.get("state")?.asString != "REVOKED") { "Revoked source" }
             val accessKind = item.get("accessKind")?.asString?.let(RepositoryAccessKind::valueOf)
                 ?: RepositoryAccessKind.PUBLIC_HTTPS
             RepositoryDomain(
@@ -159,6 +166,5 @@ internal fun decodeRepositoryDomains(value: String): List<RepositoryDomain> {
 /** EXPIRED was derived from signed metadata expiry, not a user decision, so it reads as ACTIVE. */
 private fun String?.toDomainState(): RepositoryDomainState = when (this) {
     RepositoryDomainState.SUSPENDED.name -> RepositoryDomainState.SUSPENDED
-    RepositoryDomainState.REVOKED.name -> RepositoryDomainState.REVOKED
     else -> RepositoryDomainState.ACTIVE
 }

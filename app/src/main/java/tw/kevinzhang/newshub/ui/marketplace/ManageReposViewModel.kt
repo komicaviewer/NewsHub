@@ -157,7 +157,17 @@ class ManageReposViewModel @Inject constructor(
 
     fun suspendRepository(domainId: String) = changeState(domainId, RepositoryDomainState.SUSPENDED)
     fun resumeRepository(domainId: String) = changeState(domainId, RepositoryDomainState.ACTIVE)
-    fun revokeRepository(domainId: String) = changeState(domainId, RepositoryDomainState.REVOKED)
+    fun removeRepository(domainId: String) {
+        viewModelScope.launch {
+            runCatching { repoRepository.removeRepositoryDomain(domainId) }
+                .onSuccess { accessStatusStore.clear(domainId) }
+                .onFailure { error ->
+                    _validationState.value = AddRepoValidationState.Error(
+                        "無法移除來源：${error.message ?: "未知錯誤"}",
+                    )
+                }
+        }
+    }
 
     fun beginReauthorization(domainId: String) {
         _reauthorizationState.value = RepositoryReauthorizationState.Editing(domainId)
@@ -262,9 +272,6 @@ class ManageReposViewModel @Inject constructor(
     private fun changeState(domainId: String, state: RepositoryDomainState) {
         viewModelScope.launch {
             runCatching { repoRepository.setRepositoryDomainState(domainId, state) }
-                .onSuccess {
-                    if (state == RepositoryDomainState.REVOKED) accessStatusStore.clear(domainId)
-                }
                 .onFailure { error ->
                     _validationState.value = AddRepoValidationState.Error(
                         "無法更新來源：${error.message ?: "未知錯誤"}",

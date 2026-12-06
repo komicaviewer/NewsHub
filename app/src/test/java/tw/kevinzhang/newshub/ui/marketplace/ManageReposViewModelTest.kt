@@ -219,6 +219,9 @@ class ManageReposViewModelTest {
         override suspend fun setRepositoryDomainState(domainId: String, state: RepositoryDomainState) {
             domains.value = domains.value.map { if (it.id == domainId) it.copy(state = state) else it }
         }
+        override suspend fun removeRepositoryDomain(domainId: String) {
+            domains.value = domains.value.filterNot { it.id == domainId }
+        }
         override suspend fun addRepoUrl(url: String) = Unit
         override suspend fun removeRepoUrl(url: String) = Unit
     }

@@ -8,7 +8,7 @@ import java.util.Locale
 import java.util.UUID
 
 /** User-controlled local state of a repository; it is never derived from repository content. */
-enum class RepositoryDomainState { ACTIVE, SUSPENDED, REVOKED }
+enum class RepositoryDomainState { ACTIVE, SUSPENDED }
 
 /**
  * An extension repository: a base URL serving `repo.json`, `index.min.json`, `apk/` and `icon/`,
