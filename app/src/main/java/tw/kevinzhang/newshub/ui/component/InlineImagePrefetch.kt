@@ -40,7 +40,11 @@ internal fun inlineImageRequest(
     .listener(onSuccess = { _, result ->
         val drawable = result.drawable
         if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
-            ImageAspectRatioCache.put(aspectRatioKey, drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight)
+            ImageAspectRatioCache.put(
+                aspectRatioKey,
+                drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight,
+                drawable.intrinsicWidth,
+            )
         }
     })
     .build()

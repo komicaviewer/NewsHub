@@ -648,21 +648,22 @@ fun Paragraph.ImageInfo.View(
     val url = selectImageUrl(raw, thumb, alwaysUseRawImage)
     val model = mediaUrlOrNull(url)
     var aspectRatio by remember(url) { mutableStateOf(ImageAspectRatioCache.get(url)) }
+    var naturalWidthPx by remember(url) { mutableStateOf(ImageAspectRatioCache.widthPx(url)) }
     val maxImageHeight = LocalConfiguration.current.screenHeightDp.dp
     val context = LocalContext.current
+    val density = LocalDensity.current
     BoxWithConstraints(
-        modifier = if (maxHeight == null) {
-            Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-        } else {
-            Modifier.fillMaxWidth()
-        },
-        contentAlignment = if (maxHeight == null) Alignment.Center else Alignment.CenterStart,
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.CenterStart,
     ) {
         val frameModifier = if (maxHeight == null) {
-            val height = (maxWidth / (aspectRatio ?: PLACEHOLDER_ASPECT_RATIO)).coerceAtMost(maxImageHeight)
-            Modifier.fillMaxWidth().height(height)
+            // Never stretch an image past its natural size; small images stay left-aligned.
+            val naturalWidth = naturalWidthPx?.let { with(density) { it.toDp() } }
+            val width = naturalWidth?.coerceAtMost(maxWidth) ?: maxWidth
+            val height = (width / (aspectRatio ?: PLACEHOLDER_ASPECT_RATIO)).coerceAtMost(maxImageHeight)
+            Modifier
+                .size(width = width, height = height)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
         } else {
             // Comment images (stickers) sit inline at a bounded size instead of spanning the column.
             val ratio = aspectRatio ?: 1f
@@ -685,7 +686,10 @@ fun Paragraph.ImageInfo.View(
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = if (onClick == null) frameModifier else frameModifier.appClickable(onClick = onClick),
-                onSuccess = { aspectRatio = ImageAspectRatioCache.get(url) },
+                onSuccess = {
+                    aspectRatio = ImageAspectRatioCache.get(url)
+                    naturalWidthPx = ImageAspectRatioCache.widthPx(url)
+                },
             )
         }
     }
