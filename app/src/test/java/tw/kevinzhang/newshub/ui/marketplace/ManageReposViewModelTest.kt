@@ -1,5 +1,11 @@
 package tw.kevinzhang.newshub.ui.marketplace
 
+import okhttp3.OkHttpClient
+import tw.kevinzhang.newshub.github.GitHubAccountSession
+import tw.kevinzhang.newshub.github.GitHubHttp
+import tw.kevinzhang.newshub.github.GitHubOAuthClient
+import tw.kevinzhang.newshub.github.GitHubRepositoryCatalog
+import tw.kevinzhang.newshub.github.MemoryGitHubVault
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -203,7 +209,14 @@ class ManageReposViewModelTest {
         repo: RepoRepository,
         marketplace: MarketplaceRepository,
         credentials: RepositoryCredentialStore,
-    ) = ManageReposViewModel(repo, marketplace, credentials, RepositoryAccessStatusStore())
+    ) = ManageReposViewModel(
+        repo, marketplace, credentials, RepositoryAccessStatusStore(),
+        GitHubAccountSession(
+            GitHubOAuthClient(GitHubHttp(OkHttpClient()), "client"),
+            GitHubRepositoryCatalog(GitHubHttp(OkHttpClient())),
+            MemoryGitHubVault(),
+        ),
+    )
 
     private class FakeRepoRepository(private val failAdd: Boolean = false, val afterAdd: () -> Unit = {}) : RepoRepository {
         val domains = MutableStateFlow<List<RepositoryDomain>>(emptyList())
