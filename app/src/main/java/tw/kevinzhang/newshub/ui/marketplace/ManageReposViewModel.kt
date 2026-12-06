@@ -64,6 +64,16 @@ class ManageReposViewModel @Inject constructor(
 
     fun logoutGitHub() { githubSession.logout() }
 
+    val githubLogin = githubSession.state
+    private var githubLoginJob: Job? = null
+    fun loginGitHub() { githubLoginJob?.cancel(); githubLoginJob = viewModelScope.launch { githubSession.login() } }
+    fun cancelGitHubLogin() { githubSession.cancelLogin(); githubLoginJob?.cancel() }
+
+    override fun onCleared() {
+        super.onCleared()
+        if (githubSession.state.value.busy) githubSession.cancelLogin()
+    }
+
     val repositoryDomains = repoRepository.getRepositoryDomains()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

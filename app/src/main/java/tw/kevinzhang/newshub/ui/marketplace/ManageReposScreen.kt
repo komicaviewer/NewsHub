@@ -65,6 +65,8 @@ fun ManageReposScreen(
     var accountSheetOpen by remember { mutableStateOf(false) }
     var confirmGitHubLogout by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
+    val githubLogin by viewModel.githubLogin.collectAsStateWithLifecycle()
+    if (githubLogin.busy) GitHubLoginDialog(githubLogin, onCancel = viewModel::cancelGitHubLogin)
     val addRepoUrl by viewModel.addRepoUrl.collectAsStateWithLifecycle()
     val accessKind by viewModel.accessKind.collectAsStateWithLifecycle()
     val accountMode by viewModel.githubAccountMode.collectAsStateWithLifecycle()
@@ -217,6 +219,9 @@ fun ManageReposScreen(
                     onRemove = { removeCandidate = domain },
                     accessRequired = domain.id in accessRequiredDomainIds,
                     onReauthorize = { viewModel.beginReauthorization(domain.id) },
+                    needsGitHubLogin = githubAccount == null &&
+                        domain.access.credentialBinding == RepositoryCredentialBinding.GITHUB_ACCOUNT,
+                    onGitHubLogin = viewModel::loginGitHub,
                 )
                 HorizontalDivider(modifier = Modifier.padding(start = 16.dp))
             }
@@ -358,6 +363,8 @@ private fun RepositoryDomainItem(
     onRemove: () -> Unit,
     accessRequired: Boolean,
     onReauthorize: () -> Unit,
+    needsGitHubLogin: Boolean,
+    onGitHubLogin: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -391,7 +398,9 @@ private fun RepositoryDomainItem(
                         Text(if (accessRequired) "重新授權" else "更新 token")
                     }
                 }
-                if (domain.state == RepositoryDomainState.ACTIVE) {
+                if (needsGitHubLogin) {
+                    Button(onClick = onGitHubLogin) { Text("重新登入 GitHub") }
+                } else if (domain.state == RepositoryDomainState.ACTIVE) {
                     OutlinedButton(onClick = onSuspend) { Text("暫停") }
                 } else {
                     OutlinedButton(onClick = onResume) { Text("恢復") }
