@@ -45,7 +45,10 @@ class RepoRepositoryImpl @Inject constructor(
         require(!domain.isBuiltin) { "The built-in repository cannot be added" }
         require(domain.state == RepositoryDomainState.ACTIVE) { "New repository must be active" }
         dataStore.edit { preferences ->
-            val current = currentDomains(preferences)
+            // A revoked source can never be restored, so it must not block adding the same URL again.
+            val current = currentDomains(preferences).filterNot {
+                it.state == RepositoryDomainState.REVOKED && it.canonicalBaseUrl == domain.canonicalBaseUrl
+            }
             require(current.none { it.id == domain.id }) { "Repository id already exists" }
             require(current.none { it.canonicalBaseUrl == domain.canonicalBaseUrl }) {
                 "Repository source already exists"
