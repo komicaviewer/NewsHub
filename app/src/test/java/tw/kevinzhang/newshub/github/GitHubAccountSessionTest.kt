@@ -73,6 +73,24 @@ class GitHubAccountSessionTest {
         assertNull(session.currentCredential())
         assertNull(vault.value)
         assertNull(session.state.value.account)
+        assertEquals(listOf("logout:expired"), vault.events)
+    }
+
+    @Test fun `manual logout records its reason`() = runTest {
+        val vault = MemoryGitHubVault()
+        vault.value = GitHubStoredAccount(GitHubAccount(1, "alice"), RepositoryAccessCredential.githubToken("secret"), null)
+        val http = GitHubHttp(OkHttpClient())
+        val session = GitHubAccountSession(GitHubOAuthClient(http, "client"), GitHubRepositoryCatalog(http), vault)
+        session.logout()
+        assertEquals(listOf("logout:user"), vault.events)
+    }
+
+    @Test fun `restored token that already expired is recorded`() = runTest {
+        val vault = MemoryGitHubVault()
+        vault.value = GitHubStoredAccount(GitHubAccount(1, "alice"), RepositoryAccessCredential.githubToken("secret"), 10)
+        val http = GitHubHttp(OkHttpClient())
+        GitHubAccountSession(GitHubOAuthClient(http, "client"), GitHubRepositoryCatalog(http), vault, { 11 })
+        assertEquals(listOf("restore:expired"), vault.events)
     }
     @Test fun `restored credential expires and logout invalidates outstanding lease`() = runTest {
         val vault = MemoryGitHubVault()
@@ -93,6 +111,8 @@ class GitHubAccountSessionTest {
 
 internal class MemoryGitHubVault : GitHubAccountStorage {
     var value: GitHubStoredAccount? = null
+    val events = mutableListOf<String>()
+    override fun recordEvent(event: String) { events += event }
     override fun read() = value
     override fun write(account: GitHubStoredAccount) { value = account }
     override fun clear() { value = null }

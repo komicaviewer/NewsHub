@@ -19,7 +19,10 @@ private const val RETRY_MILLIS = 5_000L
 class GitHubAccountSession(private val oauth: GitHubOAuthClient, private val catalog: GitHubRepositoryCatalog,
     private val vault: GitHubAccountStorage, private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
-    private var stored: GitHubStoredAccount? = vault.read()?.takeIf { it.expiresAt == null || it.expiresAt > now() }
+    private var stored: GitHubStoredAccount? = vault.read()?.let { restored ->
+        if (restored.expiresAt == null || restored.expiresAt > now()) restored
+        else { vault.recordEvent("restore:expired"); null }
+    }
     private var lifetime: Job = SupervisorJob()
     private var loginJob: Job? = null
     private var epoch = 0L
@@ -76,7 +79,10 @@ class GitHubAccountSession(private val oauth: GitHubOAuthClient, private val cat
         _state.value = GitHubSessionState(account = stored?.account)
     }
 
-    fun logout() = synchronized(lock) {
+    fun logout() = clearSession("logout:user")
+
+    private fun clearSession(reason: String) = synchronized(lock) {
+        vault.recordEvent(reason)
         ++epoch; lifetime.cancel(); loginJob?.cancel(); loginJob = null
         stored = null
         _state.value = GitHubSessionState()
@@ -86,7 +92,7 @@ class GitHubAccountSession(private val oauth: GitHubOAuthClient, private val cat
     fun currentCredential(): RepositoryAccessCredential? = synchronized(lock) {
         val value = stored ?: return@synchronized null
         if (value.expiresAt != null && value.expiresAt <= now()) {
-            logout(); _state.value = GitHubSessionState(error = "GitHub 登入已到期，請重新登入。")
+            clearSession("logout:expired"); _state.value = GitHubSessionState(error = "GitHub 登入已到期，請重新登入。")
             return@synchronized null
         }
         val stamp = epoch
