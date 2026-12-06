@@ -4,6 +4,7 @@ import java.net.URI
 import java.util.Locale
 import tw.kevinzhang.extension_api.AuthSpec
 import tw.kevinzhang.extension_api.ExtensionProtocol
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.OAuthAuthDescriptor
 import tw.kevinzhang.extension_api.OAuth1AuthDescriptor
 import tw.kevinzhang.extension_api.SourceRuntimeDescriptor
@@ -12,7 +13,8 @@ import tw.kevinzhang.extension_api.WebCookieAuthDescriptor
 internal data class ValidatedSourceRuntimeDescriptor(
     val sourceVersion: Int,
     val iconUrl: String?,
-    val alwaysUseRawImage: Boolean,
+    val defaultTimelineImage: ImageQuality,
+    val defaultDetailImage: ImageQuality,
     val needsLogin: Boolean,
     val authSpec: AuthSpec?,
     val webLoginUserAgent: String?,
@@ -64,7 +66,8 @@ internal fun validateSourceRuntimeDescriptor(
     return ValidatedSourceRuntimeDescriptor(
         sourceVersion = runtime.sourceVersion,
         iconUrl = iconUrl,
-        alwaysUseRawImage = runtime.alwaysUseRawImage,
+        defaultTimelineImage = runtime.defaultTimelineImage,
+        defaultDetailImage = runtime.defaultDetailImage,
         needsLogin = runtime.needsLogin,
         authSpec = authSpec,
         webLoginUserAgent = userAgent,

@@ -18,13 +18,14 @@ class SourceRuntimeDescriptorTest {
         val descriptor = PlainSource().toRuntimeDescriptor()
 
         assertEquals(ExtensionProtocol.VERSION, descriptor.protocolVersion)
-        assertEquals(3, descriptor.protocolVersion)
+        assertEquals(4, descriptor.protocolVersion)
         assertEquals("example.plain", descriptor.sourceId)
         assertEquals("Plain", descriptor.name)
         assertEquals("en", descriptor.language)
         assertEquals(12, descriptor.sourceVersion)
         assertEquals("https://cdn.example.com/icon.png", descriptor.iconUrl)
-        assertTrue(descriptor.alwaysUseRawImage)
+        assertEquals(ImageQuality.THUMBNAIL, descriptor.defaultTimelineImage)
+        assertEquals(ImageQuality.ORIGINAL, descriptor.defaultDetailImage)
         assertFalse(descriptor.needsLogin)
         assertNull(descriptor.webCookieAuth)
         assertNull(descriptor.oauthAuth)
@@ -62,7 +63,8 @@ class SourceRuntimeDescriptorTest {
         override val language = "en"
         override val version = 12
         override val iconUrl = "https://cdn.example.com/icon.png"
-        override val alwaysUseRawImage = true
+        override val defaultTimelineImage = ImageQuality.THUMBNAIL
+        override val defaultDetailImage = ImageQuality.ORIGINAL
         override val needsLogin = false
         override suspend fun getBoardPage(request: BoardPageRequest) = BoardPage(emptyList(), null)
         override suspend fun getThreadSummaries(board: Board, page: Int) = emptyList<ThreadSummary>()

@@ -31,7 +31,11 @@ import tw.kevinzhang.extension_api.model.Board
 import tw.kevinzhang.extension_api.model.BoardPageRequest
 import tw.kevinzhang.extension_loader.ExtensionLoader
 import tw.kevinzhang.extension_loader.ExtensionManager
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.newshub.auth.SourceSessionManager
+import tw.kevinzhang.newshub.data.ImageScope
+import tw.kevinzhang.newshub.data.PreferenceStore
+import tw.kevinzhang.newshub.data.SourceImageOverrides
 import javax.inject.Inject
 
 sealed interface SourceBoardState {
@@ -66,7 +70,15 @@ class BoardsViewModel @Inject constructor(
     private val sourceIdentityRepository: SourceIdentityRepository,
     private val sessionManager: SourceSessionManager,
     private val catalogCache: BoardCatalogCache,
+    private val preferenceStore: PreferenceStore,
 ) : ViewModel() {
+
+    val imageOverrides: StateFlow<Map<String, SourceImageOverrides>> = preferenceStore.sourceImageOverrides
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun setImageOverride(sourceId: String, scope: ImageScope, quality: ImageQuality?) {
+        viewModelScope.launch { preferenceStore.setSourceImageOverride(sourceId, scope, quality) }
+    }
 
     val authStates: StateFlow<Map<String, AuthState>> = sessionManager.states
 

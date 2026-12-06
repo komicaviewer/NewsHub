@@ -27,6 +27,7 @@ import tw.kevinzhang.extension_api.ExtensionWireJson
 import tw.kevinzhang.extension_api.IHostBroker
 import tw.kevinzhang.extension_api.ISourceCallback
 import tw.kevinzhang.extension_api.ISourceService
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.PipePayload
 import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.SourceFailure
@@ -206,7 +207,8 @@ internal open class RemoteSource(
     final override val language: String = descriptor.lang
     final override val version: Int = runtimeDescriptor.sourceVersion
     final override val iconUrl: String? = runtimeDescriptor.iconUrl
-    final override val alwaysUseRawImage: Boolean = runtimeDescriptor.alwaysUseRawImage
+    final override val defaultTimelineImage: ImageQuality = runtimeDescriptor.defaultTimelineImage
+    final override val defaultDetailImage: ImageQuality = runtimeDescriptor.defaultDetailImage
     final override val needsLogin: Boolean = runtimeDescriptor.needsLogin
 
     override suspend fun getBoardCategories(): List<BoardCategory> =

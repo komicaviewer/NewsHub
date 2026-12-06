@@ -3,6 +3,7 @@ package tw.kevinzhang.newshub.ui.collection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.SourceFailure
 import tw.kevinzhang.extension_api.SourceFailureCode
@@ -82,7 +83,8 @@ class BoardPickerViewModelTest {
         override val language = "zh-TW"
         override val version = 1
         override val iconUrl: String? = null
-        override val alwaysUseRawImage = false
+        override val defaultTimelineImage = ImageQuality.THUMBNAIL
+        override val defaultDetailImage = ImageQuality.THUMBNAIL
         override val needsLogin = false
         override suspend fun getBoardPage(request: BoardPageRequest) = BoardPage(emptyList())
         override suspend fun getThreadSummaries(board: Board, page: Int): List<ThreadSummary> = emptyList()

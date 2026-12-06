@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -28,6 +29,7 @@ import tw.kevinzhang.data.domain.CanonicalSourceIdentities
 import tw.kevinzhang.data.domain.SourceResolution
 import tw.kevinzhang.data.domain.ParagraphListConverter
 import tw.kevinzhang.data.domain.SavedPostEntity
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.AuthenticationRequiredException
 import tw.kevinzhang.extension_api.model.Comment
@@ -41,6 +43,7 @@ import tw.kevinzhang.extension_api.model.ThreadPage
 import tw.kevinzhang.extension_api.model.ThreadPageMetadata
 import tw.kevinzhang.extension_api.model.ThreadSummary
 import tw.kevinzhang.extension_loader.ExtensionLoader
+import tw.kevinzhang.newshub.data.ImageScope
 import tw.kevinzhang.newshub.data.NovelTheme
 import tw.kevinzhang.newshub.data.PreferenceStore
 import tw.kevinzhang.newshub.data.ReadingPreferences
@@ -49,6 +52,7 @@ import tw.kevinzhang.newshub.data.ReplyDisplayMode
 import tw.kevinzhang.newshub.auth.SourceSessionManager
 import tw.kevinzhang.newshub.auth.WebPageGrant
 import javax.inject.Inject
+import tw.kevinzhang.newshub.data.resolveImageQuality
 
 data class CommentUiState(
     val visibleComments: List<Comment>,
@@ -98,8 +102,13 @@ class ThreadDetailViewModel @Inject constructor(
 
     val previewPost = MutableStateFlow<Post?>(null)
 
-    private val _alwaysUseRawImage = MutableStateFlow(false)
-    val alwaysUseRawImage = _alwaysUseRawImage.asStateFlow()
+    private val imageSource = MutableStateFlow<Source?>(null)
+
+    /** True when the user's choice, or the Source's default, shows the original in thread posts. */
+    val alwaysUseRawImage: StateFlow<Boolean> =
+        combine(imageSource, preferenceStore.sourceImageOverrides) { source, overrides ->
+            source?.resolveImageQuality(ImageScope.DETAIL, overrides[source.id]) == ImageQuality.ORIGINAL
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val replyDisplayMode: StateFlow<ReplyDisplayMode> = preferenceStore.observable
         .map { it.readingPreferences.replyDisplayMode }
@@ -188,7 +197,7 @@ class ThreadDetailViewModel @Inject constructor(
             }
             cachedSource = source
             _sourceName.value = source.name
-            _alwaysUseRawImage.value = source.alwaysUseRawImage
+            imageSource.value = source
             loadThreadInForeground(source)
         }
     }
@@ -203,7 +212,7 @@ class ThreadDetailViewModel @Inject constructor(
             }
             cachedSource = source
             _sourceName.value = source.name
-            _alwaysUseRawImage.value = source.alwaysUseRawImage
+            imageSource.value = source
             loadThreadInForeground(source)
         }
     }

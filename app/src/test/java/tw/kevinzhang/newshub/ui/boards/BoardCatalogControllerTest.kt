@@ -4,6 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.model.*
 import tw.kevinzhang.newshub.ui.collection.BoardCatalogCache
@@ -144,7 +145,8 @@ class BoardCatalogControllerTest {
         override val language = "zh-TW"
         override val version = 1
         override val iconUrl: String? = null
-        override val alwaysUseRawImage = false
+        override val defaultTimelineImage = ImageQuality.THUMBNAIL
+        override val defaultDetailImage = ImageQuality.THUMBNAIL
         override val needsLogin = false
         override suspend fun getBoardPage(request: BoardPageRequest) = load(request)
         override suspend fun getThreadSummaries(board: Board, page: Int) = emptyList<ThreadSummary>()

@@ -9,7 +9,7 @@ meta:
 
 # What contract must a NewsHub extension APK follow?
 
-This reference defines the protocol v3 APK, service, runtime, and network contracts. Use it while reviewing an extension or diagnosing admission failures.
+This reference defines the protocol v4 APK, service, runtime, and network contracts. Use it while reviewing an extension or diagnosing admission failures.
 
 ## APK contents and Android components
 
@@ -49,7 +49,7 @@ Each service declares the fixed discovery action and five metadata values.
 </service>
 ```
 
-Do not duplicate login fields in the manifest. Protocol v3 obtains authentication behavior from the runtime descriptor.
+Do not duplicate login fields in the manifest. Protocol v4 obtains authentication behavior from the runtime descriptor.
 
 ## Runtime descriptor contract
 
@@ -60,7 +60,7 @@ The Host checks these fields before any content operation:
 - `protocolVersion`
 - `sourceId`, `name`, `language`, and `sourceVersion`
 - `iconUrl`
-- `alwaysUseRawImage`
+- `defaultTimelineImage` and `defaultDetailImage` (`THUMBNAIL` or `ORIGINAL`); the user can override both per Source in NewsHub. A Source always returns both `thumb` and `raw` and never pre-selects one
 - `needsLogin`
 - The complete web-cookie authentication descriptor
 - `webLoginUserAgent`

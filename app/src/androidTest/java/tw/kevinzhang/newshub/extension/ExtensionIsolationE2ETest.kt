@@ -15,6 +15,7 @@ import org.junit.runner.RunWith
 import tw.kevinzhang.extension_api.AuthSpec
 import tw.kevinzhang.extension_api.AuthenticatedSource
 import tw.kevinzhang.extension_api.BUILTIN_REPOSITORY_DOMAIN_ID
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.WebLoginUserAgentProvider
 import java.security.MessageDigest
 
@@ -38,8 +39,8 @@ class ExtensionIsolationE2ETest {
         assertTrue(entryPoint.manager().quarantinedExtensions.value.isEmpty())
 
         val loadedSources = entryPoint.loader().sourcesFlow.value
-        assertTrue(loadedSources.any { it.alwaysUseRawImage })
-        assertTrue(loadedSources.any { !it.alwaysUseRawImage })
+        assertTrue(loadedSources.any { it.defaultTimelineImage == ImageQuality.ORIGINAL })
+        assertTrue(loadedSources.any { it.defaultTimelineImage == ImageQuality.THUMBNAIL })
         val authenticated = loadedSources.filterIsInstance<AuthenticatedSource>()
         assertEquals(
             setOf(

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +85,8 @@ fun BoardsScreen(
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val authStates by viewModel.authStates.collectAsStateWithLifecycle()
     val quarantinedExtensionCount by viewModel.quarantinedExtensionCount.collectAsStateWithLifecycle()
+    val imageOverrides by viewModel.imageOverrides.collectAsStateWithLifecycle()
+    var imageSettingsSourceId by remember { mutableStateOf<String?>(null) }
     val uriHandler = LocalUriHandler.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -99,6 +102,15 @@ fun BoardsScreen(
                 snackbarHostState.showSnackbar(EXTERNAL_LINK_REJECTED_MESSAGE)
             }
         }
+    }
+
+    sources.firstOrNull { it.source.id == imageSettingsSourceId }?.source?.let { source ->
+        SourceImageSettingsSheet(
+            source = source,
+            overrides = imageOverrides[source.id],
+            onSelect = { scope, quality -> viewModel.setImageOverride(source.id, scope, quality) },
+            onDismiss = { imageSettingsSourceId = null },
+        )
     }
 
     Scaffold(
@@ -156,6 +168,7 @@ fun BoardsScreen(
                                 boardCount = sourceBoardCountForDisplay(group.loadState),
                                 authState = authStates[source.id] ?: AuthState.Unknown,
                                 onViewAll = { onNavigateToGroupDetail(source.id) },
+                                onOpenImageSettings = { imageSettingsSourceId = source.id },
                                 onLoginClick = onLoginClick,
                                 onLogoutClick = onLogoutClick,
                             )
@@ -372,6 +385,7 @@ private fun SourceHeader(
     boardCount: Int?,
     authState: AuthState,
     onViewAll: () -> Unit,
+    onOpenImageSettings: () -> Unit,
     onLoginClick: (String) -> Unit,
     onLogoutClick: (String) -> Unit,
 ) {
@@ -399,14 +413,19 @@ private fun SourceHeader(
                 }
                 TitleMediumText(text = source.name)
             }
-            if (boardCount != null) {
-                TextButton(onClick = onViewAll) {
-                    Text("查看推薦看板")
-                    Icon(
-                        Icons.AutoMirrored.Outlined.ArrowForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpenImageSettings) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "${source.name} 圖片設定")
+                }
+                if (boardCount != null) {
+                    TextButton(onClick = onViewAll) {
+                        Text("查看推薦看板")
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }

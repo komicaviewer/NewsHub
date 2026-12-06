@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.kevinzhang.extension_api.ExtensionProtocol
 import tw.kevinzhang.extension_api.AuthSpec
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.OAuthAuthDescriptor
 import tw.kevinzhang.extension_api.OAuth1AuthDescriptor
 import tw.kevinzhang.extension_api.SourceRuntimeDescriptor
@@ -17,7 +18,8 @@ class SourceRuntimeDescriptorValidatorTest {
 
         assertEquals(7, validated.sourceVersion)
         assertEquals("https://cdn.example.com/icon.png", validated.iconUrl)
-        assertTrue(validated.alwaysUseRawImage)
+        assertEquals(ImageQuality.ORIGINAL, validated.defaultTimelineImage)
+        assertEquals(ImageQuality.THUMBNAIL, validated.defaultDetailImage)
         assertFalse(validated.needsLogin)
         val auth = validated.authSpec as AuthSpec.WebCookie
         assertEquals("https://login.example.com/sign-in?next=%2F", auth.loginUrl)
@@ -162,7 +164,8 @@ class SourceRuntimeDescriptorValidatorTest {
         language = "en",
         sourceVersion = 7,
         iconUrl = "https://cdn.example.com/icon.png",
-        alwaysUseRawImage = true,
+        defaultTimelineImage = ImageQuality.ORIGINAL,
+        defaultDetailImage = ImageQuality.THUMBNAIL,
         needsLogin = false,
         webCookieAuth = WebCookieAuthDescriptor(
             loginUrl = "https://login.example.com/sign-in?next=%2F",

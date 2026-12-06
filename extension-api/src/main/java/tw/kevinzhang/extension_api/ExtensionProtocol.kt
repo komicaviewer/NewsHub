@@ -51,7 +51,7 @@ import kotlin.coroutines.resumeWithException
 
 /** Current, breaking extension protocol. There is deliberately no legacy fallback. */
 object ExtensionProtocol {
-    const val VERSION = 3
+    const val VERSION = 4
     const val SERVICE_ACTION = "tw.kevinzhang.newshub.extension.SERVICE"
     private const val PROD_HOST_PACKAGE = "tw.kevinzhang.newshub"
     private const val BIND_PERMISSION_SUFFIX = ".permission.BIND_EXTENSION"
@@ -172,7 +172,8 @@ data class SourceRuntimeDescriptor(
     val language: String,
     val sourceVersion: Int,
     val iconUrl: String?,
-    val alwaysUseRawImage: Boolean,
+    val defaultTimelineImage: ImageQuality,
+    val defaultDetailImage: ImageQuality,
     /** Source behavior flag. Authentication capability is independently derived from [webCookieAuth]. */
     val needsLogin: Boolean,
     val webCookieAuth: WebCookieAuthDescriptor?,
@@ -372,7 +373,8 @@ internal fun Source.toRuntimeDescriptor(): SourceRuntimeDescriptor {
         language = language,
         sourceVersion = version,
         iconUrl = iconUrl,
-        alwaysUseRawImage = alwaysUseRawImage,
+        defaultTimelineImage = defaultTimelineImage,
+        defaultDetailImage = defaultDetailImage,
         needsLogin = needsLogin,
         webCookieAuth = webCookie,
         webLoginUserAgent = (this as? WebLoginUserAgentProvider)?.webLoginUserAgent,

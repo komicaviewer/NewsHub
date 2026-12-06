@@ -8,6 +8,7 @@ import org.junit.Test
 import tw.kevinzhang.data.domain.BoardSubscriptionEntity
 import tw.kevinzhang.data.domain.BoardSubscriptionRecord
 import tw.kevinzhang.data.domain.CanonicalSourceIdentities
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.SourceIdentity
 import tw.kevinzhang.extension_api.model.Board
@@ -88,7 +89,8 @@ class TimelinePagerInputTest {
         override val language = "zh-TW"
         override val version = 1
         override val iconUrl: String? = null
-        override val alwaysUseRawImage = false
+        override val defaultTimelineImage = ImageQuality.THUMBNAIL
+        override val defaultDetailImage = ImageQuality.THUMBNAIL
         override val needsLogin = false
 
         override suspend fun getBoardPage(request: BoardPageRequest) = BoardPage(emptyList())

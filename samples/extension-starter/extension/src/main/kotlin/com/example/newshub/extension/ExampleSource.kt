@@ -1,5 +1,6 @@
 package com.example.newshub.extension
 
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.SessionAwareSource
 import tw.kevinzhang.extension_api.SourceRuntime
 import tw.kevinzhang.extension_api.model.Board
@@ -17,7 +18,8 @@ class ExampleSource internal constructor(
     override val language = "en"
     override val version = 1
     override val iconUrl: String? = null
-    override val alwaysUseRawImage = false
+    override val defaultTimelineImage = ImageQuality.THUMBNAIL
+    override val defaultDetailImage = ImageQuality.THUMBNAIL
     override val needsLogin = false
 
     override fun onAttach(runtime: SourceRuntime) {

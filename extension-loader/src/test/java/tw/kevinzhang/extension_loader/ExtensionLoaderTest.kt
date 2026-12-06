@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.model.Board
 import tw.kevinzhang.extension_api.model.BoardPage
@@ -21,7 +22,8 @@ class ExtensionLoaderTest {
         override val language = "zh-TW"
         override val version = 1
         override val iconUrl = null
-        override val alwaysUseRawImage = false
+        override val defaultTimelineImage = ImageQuality.THUMBNAIL
+        override val defaultDetailImage = ImageQuality.THUMBNAIL
         override val needsLogin = false
         override suspend fun getBoardPage(request: BoardPageRequest) = BoardPage(emptyList())
         override suspend fun getThreadSummaries(board: Board, page: Int) = emptyList<ThreadSummary>()

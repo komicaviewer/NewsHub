@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.model.Board
 import tw.kevinzhang.extension_api.SourceFailure
 import tw.kevinzhang.extension_api.SourceFailureCode
@@ -94,7 +95,8 @@ class BoardsScreenTest {
         override val language = "zh-TW"
         override val version = 1
         override val iconUrl: String? = null
-        override val alwaysUseRawImage = false
+        override val defaultTimelineImage = ImageQuality.THUMBNAIL
+        override val defaultDetailImage = ImageQuality.THUMBNAIL
         override val needsLogin = false
         override suspend fun getBoardPage(request: tw.kevinzhang.extension_api.model.BoardPageRequest) =
             tw.kevinzhang.extension_api.model.BoardPage(emptyList())

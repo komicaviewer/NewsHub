@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.fail
 import org.junit.Test
+import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.Source
 import tw.kevinzhang.extension_api.AuthSpec
 import tw.kevinzhang.extension_api.AuthState
@@ -47,7 +48,8 @@ class BoardsViewModelCancellationTest {
             override val language = "en"
             override val version = 1
             override val iconUrl: String? = null
-            override val alwaysUseRawImage = false
+            override val defaultTimelineImage = ImageQuality.THUMBNAIL
+            override val defaultDetailImage = ImageQuality.THUMBNAIL
             override val needsLogin = false
 
             override suspend fun getBoardPage(request: BoardPageRequest): BoardPage {
@@ -86,7 +88,8 @@ class BoardsViewModelCancellationTest {
         override val language = "en"
         override val version = 1
         override val iconUrl: String? = null
-        override val alwaysUseRawImage = false
+        override val defaultTimelineImage = ImageQuality.THUMBNAIL
+        override val defaultDetailImage = ImageQuality.THUMBNAIL
         override val needsLogin = false
         override suspend fun getBoardPage(request: BoardPageRequest): BoardPage = throw error
         override suspend fun getThreadSummaries(board: Board, page: Int): List<ThreadSummary> = emptyList()
@@ -100,7 +103,8 @@ class BoardsViewModelCancellationTest {
             override val language = "en"
             override val version = 1
             override val iconUrl: String? = null
-            override val alwaysUseRawImage = false
+            override val defaultTimelineImage = ImageQuality.THUMBNAIL
+            override val defaultDetailImage = ImageQuality.THUMBNAIL
             override val needsLogin = true
             override val authSpec = AuthSpec.OAuth("reddit", "reddit-installed", setOf("read"))
 

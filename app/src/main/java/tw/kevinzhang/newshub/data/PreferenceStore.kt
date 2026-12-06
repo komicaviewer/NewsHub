@@ -8,7 +8,9 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import tw.kevinzhang.extension_api.ImageQuality
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 import javax.inject.Inject
@@ -43,6 +45,22 @@ class PreferenceStore @Inject constructor(
         }.map { preferences ->
             mapPreference(preferences)
         }
+
+    /** Per-Source image choices; Sources without an entry follow their declared defaults. */
+    val sourceImageOverrides = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map(::parseSourceImageOverrides)
+        .distinctUntilChanged()
+
+    /** A null [quality] removes the override so the Source's declared default applies again. */
+    suspend fun setSourceImageOverride(sourceId: String, scope: ImageScope, quality: ImageQuality?) {
+        dataStore.edit { prefs ->
+            val key = sourceImageKey(scope, sourceId)
+            if (quality == null) prefs.remove(key) else prefs[key] = quality.name
+        }
+    }
 
     suspend fun setDefaultCollectionId(id: String) {
         dataStore.edit { prefs ->

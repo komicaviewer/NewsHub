@@ -28,11 +28,13 @@ interface Source {
     val iconUrl: String?
 
     /**
-     * If true, the app always displays the full-resolution [tw.kevinzhang.extension_api.model.Paragraph.ImageInfo.raw]
-     * image instead of the thumbnail. Useful for sources where thumbnails are unavailable or
-     * where the raw URL is already optimised for display.
+     * Image the app shows in timeline cards (timeline, board lists, history, saved posts) until the
+     * user chooses otherwise. Sources always report both thumbnail and original; the app decides.
      */
-    val alwaysUseRawImage: Boolean
+    val defaultTimelineImage: ImageQuality
+
+    /** Image the app shows inside a thread's posts until the user chooses otherwise. */
+    val defaultDetailImage: ImageQuality
 
     /**
      * True when normal content use requires an authenticated session. Authentication capability

@@ -33,6 +33,8 @@ import tw.kevinzhang.extension_api.model.ThreadFeedFilter
 import tw.kevinzhang.extension_loader.ExtensionLoader
 import tw.kevinzhang.newshub.auth.SourceSessionManager
 import tw.kevinzhang.newshub.data.PreferenceStore
+import tw.kevinzhang.newshub.data.originalImageSourceIds
+import tw.kevinzhang.newshub.data.ImageScope
 import tw.kevinzhang.newshub.data.TimelineDisplayMode
 import javax.inject.Inject
 
@@ -53,12 +55,9 @@ class CollectionTimelineViewModel @Inject constructor(
         "CollectionTimelineViewModel requires 'collectionId' in SavedStateHandle. Check navigation setup."
     }
 
-    val rawImageSourceIds: StateFlow<Set<String>> = extensionLoader.sourcesFlow
-        .map { sources ->
-            sources
-            .filter { it.alwaysUseRawImage }
-            .map { it.id }
-            .toSet()
+    val rawImageSourceIds: StateFlow<Set<String>> =
+        combine(extensionLoader.sourcesFlow, preferenceStore.sourceImageOverrides) { sources, overrides ->
+            originalImageSourceIds(sources, overrides, ImageScope.TIMELINE)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
