@@ -32,7 +32,7 @@ class RepositoryDomainPersistenceTest {
         assertEquals(RepositoryAccessKind.GITHUB_CONTENTS, decoded[2].access.kind)
         assertEquals("release/stable", decoded[2].access.revision)
         assertEquals(RepositoryCredentialBinding.MANUAL_PAT, decoded[2].access.credentialBinding)
-        assertEquals(RepositoryDomainState.REVOKED, decoded[3].state)
+        assertEquals(3, decoded.size) // a source revoked by an older version is dropped
     }
 
     @Test fun `an unreadable entry does not hide the others`() {

@@ -13,43 +13,51 @@ import org.junit.rules.TemporaryFolder
 import tw.kevinzhang.marketplace.RepositoryAccessCredential
 import tw.kevinzhang.marketplace.RepositoryCredentialStore
 import tw.kevinzhang.marketplace.RepositoryDomain
-import tw.kevinzhang.marketplace.RepositoryDomainState
+import tw.kevinzhang.marketplace.RepositoryDomains
 
-class RepoRepositoryReAddTest {
+class RepoRepositoryRemoveTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private class NoCredentials : RepositoryCredentialStore {
+    private class Credentials : RepositoryCredentialStore {
+        val deleted = mutableListOf<String>()
         override suspend fun getCredential(domainId: String): RepositoryAccessCredential? = null
         override suspend fun saveCredential(domainId: String, credential: RepositoryAccessCredential) = Unit
-        override suspend fun deleteCredential(domainId: String) = Unit
+        override suspend fun deleteCredential(domainId: String) { deleted += domainId }
     }
+
+    private val credentials = Credentials()
 
     private fun repository() = RepoRepositoryImpl(
         PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.Unconfined)) { folder.newFile("repo.preferences_pb") },
         CoroutineScope(Dispatchers.Unconfined),
-        NoCredentials(),
+        credentials,
     )
 
-    @Test fun `a revoked source can be added again with the same url`() = runBlocking {
+    private val url = "https://github.com/komicaviewer/private-extensions"
+
+    @Test fun `a removed source disappears with its credential and can be added again`() = runBlocking {
         val repository = repository()
-        val url = "https://github.com/komicaviewer/private-extensions"
         val first = RepositoryDomain.create(url)
         repository.addRepositoryDomain(first)
-        repository.setRepositoryDomainState(first.id, RepositoryDomainState.REVOKED)
 
+        repository.removeRepositoryDomain(first.id)
+
+        assertEquals(listOf(first.id), credentials.deleted)
+        assertEquals(emptyList<RepositoryDomain>(), repository.getRepositoryDomains().first().filter { it.id == first.id })
         val second = RepositoryDomain.create(url)
         repository.addRepositoryDomain(second)
+        assertEquals(listOf(second.id), repository.getRepositoryDomains().first().filter { it.canonicalBaseUrl == second.canonicalBaseUrl }.map { it.id })
+    }
 
-        val matching = repository.getRepositoryDomains().first().filter { it.canonicalBaseUrl == second.canonicalBaseUrl }
-        assertEquals(listOf(second.id), matching.map { it.id })
-        assertEquals(RepositoryDomainState.ACTIVE, matching.single().state)
+    @Test fun `the built-in source cannot be removed`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository().removeRepositoryDomain(RepositoryDomains.OFFICIAL_ID) }
+        }
     }
 
     @Test fun `an active source still rejects the same url`() {
         val repository = repository()
-        val url = "https://github.com/komicaviewer/private-extensions"
         runBlocking { repository.addRepositoryDomain(RepositoryDomain.create(url)) }
-
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { repository.addRepositoryDomain(RepositoryDomain.create(url)) }
         }

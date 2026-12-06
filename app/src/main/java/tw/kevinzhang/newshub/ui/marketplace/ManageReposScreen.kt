@@ -78,7 +78,7 @@ fun ManageReposScreen(
         } else if (!adding) onNavigateUp()
     }
     BackHandler(enabled = adding) { back() }
-    var revokeCandidate by remember { mutableStateOf<RepositoryDomain?>(null) }
+    var removeCandidate by remember { mutableStateOf<RepositoryDomain?>(null) }
 
     when (val reauth = reauthorizationState) {
         RepositoryReauthorizationState.Idle -> Unit
@@ -100,17 +100,17 @@ fun ManageReposScreen(
         )
     }
 
-    revokeCandidate?.let { domain ->
+    removeCandidate?.let { domain ->
         AlertDialog(
-            onDismissRequest = { revokeCandidate = null },
-            title = { Text("撤銷這個來源？") },
+            onDismissRequest = { removeCandidate = null },
+            title = { Text("移除這個來源？") },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.revokeRepository(domain.id)
-                    revokeCandidate = null
-                }) { Text("撤銷") }
+                    viewModel.removeRepository(domain.id)
+                    removeCandidate = null
+                }) { Text("移除") }
             },
-            dismissButton = { TextButton(onClick = { revokeCandidate = null }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { removeCandidate = null }) { Text("取消") } },
         )
     }
 
@@ -178,7 +178,7 @@ fun ManageReposScreen(
                     domain = domain,
                     onSuspend = { viewModel.suspendRepository(domain.id) },
                     onResume = { viewModel.resumeRepository(domain.id) },
-                    onRevoke = { revokeCandidate = domain },
+                    onRemove = { removeCandidate = domain },
                     accessRequired = domain.id in accessRequiredDomainIds,
                     onReauthorize = { viewModel.beginReauthorization(domain.id) },
                 )
@@ -319,7 +319,7 @@ private fun RepositoryDomainItem(
     domain: RepositoryDomain,
     onSuspend: () -> Unit,
     onResume: () -> Unit,
-    onRevoke: () -> Unit,
+    onRemove: () -> Unit,
     accessRequired: Boolean,
     onReauthorize: () -> Unit,
 ) {
@@ -347,7 +347,7 @@ private fun RepositoryDomainItem(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (!domain.isBuiltin && domain.state != RepositoryDomainState.REVOKED) {
+        if (!domain.isBuiltin) {
             Spacer(Modifier.height(2.dp))
             Row(modifier = Modifier.align(Alignment.End)) {
                 if (domain.access.credentialBinding == RepositoryCredentialBinding.MANUAL_PAT) {
@@ -360,7 +360,7 @@ private fun RepositoryDomainItem(
                 } else {
                     OutlinedButton(onClick = onResume) { Text("恢復") }
                 }
-                TextButton(onClick = onRevoke) { Text("撤銷") }
+                TextButton(onClick = onRemove) { Text("移除") }
             }
         }
     }
@@ -407,7 +407,6 @@ private fun ReauthorizationDialog(
 internal fun RepositoryDomain.stateLabel(): String = when (state) {
     RepositoryDomainState.ACTIVE -> "正常"
     RepositoryDomainState.SUSPENDED -> "已暫停"
-    RepositoryDomainState.REVOKED -> "已撤銷"
 }
 
 internal fun RepositoryDomain.accessLabel(): String = when (access.kind) {

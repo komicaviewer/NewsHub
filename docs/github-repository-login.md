@@ -19,7 +19,7 @@ GitHub OAuth 的 `repo` scope 包含寫入權限，無法只以此 scope 授予�
 
 登出會清除此裝置的 GitHub token，取消登入來源的請求、加入與尚未交接的下載；來源紀錄及已安裝 extensions 保留。公開 HTTPS 與手動 PAT 來源不受影響。
 
-重新登入後會逐一確認登入來源的讀取資格；成功者恢復更新，無權或暫時無法確認者維持待確認。使用者手動停用／撤銷的來源不會自動恢復。
+重新登入後會逐一確認登入來源的讀取資格；成功者恢復更新，無權或暫時無法確認者維持待確認。使用者手動停用的來源不會自動恢復。
 
 App 不會在登出時撤銷 GitHub 網站上的整個 OAuth 授權。需要全面撤銷時使用 [GitHub 授權管理](https://github.com/settings/applications)。目前 token 到期後要求重新登入，不保存 refresh token；不在 APK 保存 client secret。
 
