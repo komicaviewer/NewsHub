@@ -165,9 +165,7 @@ fun BoardsScreen(
                         ) {
                             SourceHeader(
                                 source = source,
-                                boardCount = sourceBoardCountForDisplay(group.loadState),
                                 authState = authStates[source.id] ?: AuthState.Unknown,
-                                onViewAll = { onNavigateToGroupDetail(source.id) },
                                 onOpenImageSettings = { imageSettingsSourceId = source.id },
                                 onLoginClick = onLoginClick,
                                 onLogoutClick = onLogoutClick,
@@ -355,12 +353,6 @@ internal fun shouldShowNoExtensions(
     sources: List<SourceWithBoards>,
 ): Boolean = !isLoading && sources.isEmpty()
 
-internal fun sourceBoardCountForDisplay(state: SourceBoardState): Int? = when (state) {
-    SourceBoardState.EmptySuccessfully -> 0
-    is SourceBoardState.Ready -> state.count.takeIf { it > 0 }
-    is SourceBoardState.Failed, SourceBoardState.Loading, SourceBoardState.LoginRequired -> null
-}
-
 @Composable
 private fun SourceBoardLoginRequired(onLogin: () -> Unit) {
     Surface(
@@ -382,9 +374,7 @@ private fun SourceBoardLoginRequired(onLogin: () -> Unit) {
 @Composable
 private fun SourceHeader(
     source: Source,
-    boardCount: Int?,
     authState: AuthState,
-    onViewAll: () -> Unit,
     onOpenImageSettings: () -> Unit,
     onLoginClick: (String) -> Unit,
     onLogoutClick: (String) -> Unit,
@@ -413,20 +403,8 @@ private fun SourceHeader(
                 }
                 TitleMediumText(text = source.name)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenImageSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "${source.name} 圖片設定")
-                }
-                if (boardCount != null) {
-                    TextButton(onClick = onViewAll) {
-                        Text("查看推薦看板")
-                        Icon(
-                            Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
+            IconButton(onClick = onOpenImageSettings) {
+                Icon(Icons.Outlined.Settings, contentDescription = "${source.name} 圖片設定")
             }
         }
         if (source is AuthenticatedSource) {

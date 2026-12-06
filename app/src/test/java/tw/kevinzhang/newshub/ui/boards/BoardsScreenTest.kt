@@ -80,15 +80,6 @@ class BoardsScreenTest {
         )
     }
 
-    @Test
-    fun `zero count is shown only for a successful empty response`() {
-        assertEquals(0, sourceBoardCountForDisplay(SourceBoardState.EmptySuccessfully))
-        assertEquals(null, sourceBoardCountForDisplay(SourceBoardState.Failed(SourceFailure(SourceFailureCode.TIMED_OUT))))
-        assertEquals(null, sourceBoardCountForDisplay(SourceBoardState.Loading))
-        assertEquals(null, sourceBoardCountForDisplay(SourceBoardState.LoginRequired))
-        assertEquals(3, sourceBoardCountForDisplay(SourceBoardState.Ready(3)))
-    }
-
     private fun testSource() = object : tw.kevinzhang.extension_api.Source {
         override val id = "failed.source"
         override val name = "Failed"
