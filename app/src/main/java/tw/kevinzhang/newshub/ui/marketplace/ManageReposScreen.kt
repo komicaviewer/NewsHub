@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +61,10 @@ fun ManageReposScreen(
     viewModel: ManageReposViewModel = hiltViewModel(),
 ) {
     val domains by viewModel.repositoryDomains.collectAsStateWithLifecycle()
+    val githubAccount by viewModel.githubAccount.collectAsStateWithLifecycle()
+    var accountSheetOpen by remember { mutableStateOf(false) }
+    var confirmGitHubLogout by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
     val addRepoUrl by viewModel.addRepoUrl.collectAsStateWithLifecycle()
     val accessKind by viewModel.accessKind.collectAsStateWithLifecycle()
     val accountMode by viewModel.githubAccountMode.collectAsStateWithLifecycle()
@@ -114,6 +120,29 @@ fun ManageReposScreen(
         )
     }
 
+    githubAccount?.takeIf { accountSheetOpen && !adding }?.let { account ->
+        GitHubAccountSheet(
+            login = account.login,
+            onManageAuthorization = {
+                accountSheetOpen = false
+                uriHandler.openUri("https://github.com/settings/applications")
+            },
+            onLogout = { accountSheetOpen = false; confirmGitHubLogout = true },
+            onDismiss = { accountSheetOpen = false },
+        )
+    }
+    if (confirmGitHubLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmGitHubLogout = false },
+            title = { Text("登出 GitHub") },
+            text = { Text("綁定此帳號的私人來源需要重新登入後才能更新。") },
+            confirmButton = {
+                TextButton(onClick = { confirmGitHubLogout = false; viewModel.logoutGitHub() }) { Text("登出") }
+            },
+            dismissButton = { TextButton(onClick = { confirmGitHubLogout = false }) { Text("取消") } },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -121,6 +150,13 @@ fun ManageReposScreen(
                 navigationIcon = {
                     IconButton(onClick = back, enabled = !busy) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    if (!adding && githubAccount != null) {
+                        IconButton(onClick = { accountSheetOpen = true }) {
+                            Icon(Icons.Default.AccountCircle, contentDescription = "GitHub 帳號")
+                        }
                     }
                 },
             )

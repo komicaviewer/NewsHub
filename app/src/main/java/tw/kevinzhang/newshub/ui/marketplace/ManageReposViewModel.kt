@@ -7,6 +7,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -20,6 +22,8 @@ import tw.kevinzhang.marketplace.RepositoryAccessRequiredException
 import tw.kevinzhang.marketplace.RepositoryCredentialStore
 import tw.kevinzhang.marketplace.RepositoryCredentialBinding
 import tw.kevinzhang.marketplace.authorized
+import tw.kevinzhang.newshub.github.GitHubAccount
+import tw.kevinzhang.newshub.github.GitHubAccountSession
 import tw.kevinzhang.newshub.github.GitHubRepo
 import tw.kevinzhang.marketplace.RepositoryDomain
 import tw.kevinzhang.marketplace.RepositoryDomainState
@@ -51,7 +55,15 @@ class ManageReposViewModel @Inject constructor(
     private val marketplaceRepository: MarketplaceRepository,
     private val credentialStore: RepositoryCredentialStore,
     private val accessStatusStore: RepositoryAccessStatusStore,
+    private val githubSession: GitHubAccountSession,
 ) : ViewModel() {
+    /** Non-null only while a GitHub account is logged in. */
+    val githubAccount: StateFlow<GitHubAccount?> = githubSession.state
+        .map { it.account }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), githubSession.state.value.account)
+
+    fun logoutGitHub() { githubSession.logout() }
+
     val repositoryDomains = repoRepository.getRepositoryDomains()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
