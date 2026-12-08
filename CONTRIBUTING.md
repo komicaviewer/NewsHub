@@ -20,7 +20,7 @@ NewsHub/
 ## Key Abstractions
 
 ### Source (`extension-api`)
-`tw.kevinzhang.extension_api.Source` — the plugin interface every news source must implement.
+`com.twkevinzhang.extension_api.Source` — the plugin interface every news source must implement.
 - `id`, `name`, `language`, `version`, `iconUrl`
 - `getBoardCategories()`, `getBoardPage(request)`, `getThreadSummaries(board, page)`, `getThread(summary)`
 - Board catalogs are source-owned and paged. An empty query returns the source's popular
@@ -38,10 +38,10 @@ NewsHub/
 1. APK extension sources from `ExtensionManager.installedExtensions`
 
 ### ExtensionManager (`extension-loader`)
-Singleton. Queries the explicit `tw.kevinzhang.newshub.extension.SERVICE` contract, verifies Service flags, bind permission, Source metadata, and generic package/signer sanity (no split APKs, no requested Android permissions, exactly one current signer), then binds by explicit `ComponentName`. Any installed APK that satisfies this contract loads, including sideloaded ones; repository metadata is not consulted. `SourceIdentity` uses the builtin repository domain and the oldest certificate in the signing history. Extension code never loads into the Host process.
+Singleton. Queries the explicit `com.twkevinzhang.newshub.extension.SERVICE` contract, verifies Service flags, bind permission, Source metadata, and generic package/signer sanity (no split APKs, no requested Android permissions, exactly one current signer), then binds by explicit `ComponentName`. Any installed APK that satisfies this contract loads, including sideloaded ones; repository metadata is not consulted. `SourceIdentity` uses the builtin repository domain and the oldest certificate in the signing history. Extension code never loads into the Host process.
 
 ### ExtensionReceiver (`app`)
-`@AndroidEntryPoint` BroadcastReceiver at `tw.kevinzhang.newshub.extension.ExtensionReceiver`. Listens for `PACKAGE_ADDED/REPLACED/REMOVED`, filters to NewsHub extensions, calls `ExtensionManager.notifyPackageChanged/Removed`.
+`@AndroidEntryPoint` BroadcastReceiver at `com.twkevinzhang.newshub.extension.ExtensionReceiver`. Listens for `PACKAGE_ADDED/REPLACED/REMOVED`, filters to NewsHub extensions, calls `ExtensionManager.notifyPackageChanged/Removed`.
 
 ### Marketplace (`marketplace` module)
 `MarketplaceRepository` interface, keyed by a `RepositoryDomain` (base URL + access + local state):
@@ -78,7 +78,7 @@ entries with removed trust fields still decode). Interface: `getRepositoryDomain
 
 Every Source is one exported Service with `android:isolatedProcess="true"`, a
 unique private process, and the Host-defined signature bind permission. APKs
-declare no permissions. The old registry asset and application marker are forbidden.
+declare no permissions.
 See [`docs/extension-bundles.md`](docs/extension-bundles.md) for the complete
 manifest, broker, and marketplace contract.
 

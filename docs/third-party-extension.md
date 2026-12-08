@@ -8,11 +8,11 @@ meta:
 
 # How do I build a third-party NewsHub extension?
 
-This tutorial starts with the protocol v2 starter, runs parser and broker-request tests, builds an APK, and publishes it in an extension repository. It targets Android developers who can run Gradle with Java 17 and Android SDK 35.
+This tutorial starts with the starter project, runs its parser, broker-request, and Source tests, builds an APK, and publishes it in an extension repository. It targets Android developers who can run Gradle with Java 17 and Android SDK 35.
 
 ## Prepare the starter and API dependency
 
-Copy `samples/extension-starter` outside the NewsHub checkout. The starter contains one `Source`, one `IsolatedSourceService`, a Host-broker adapter, and local tests.
+Copy `samples/extension-starter` outside the NewsHub checkout. The starter contains one `Source`, one `IsolatedSourceService`, a Host-broker adapter, and local tests. It reads a fictional JSON API at `api.example.com`, so NewsHub shows a connection error for it until you point it at a real site.
 
 Choose one API dependency source:
 
@@ -38,7 +38,7 @@ Source IDs must match `[A-Za-z0-9._-]{1,160}`. Package names must use dotted Jav
 
 Keep parsing functions independent from Android and the network. Accept bytes or text, then return `extension-api` models.
 
-The starter's `ExampleParserTest` checks board, summary, thread, and paragraph mapping. Add fixtures for malformed pages, missing fields, empty results, and source-specific pagination before connecting a live endpoint.
+The starter's `ExampleParserTest` checks board, summary, thread, and paragraph mapping. `ExampleSourceTest` attaches a fake `SourceRuntime` and calls the Source the way NewsHub does, including board paging and search. Add fixtures for malformed pages, missing fields, empty results, and source-specific pagination before connecting a live endpoint.
 
 ## Send requests through the Host broker
 
@@ -62,7 +62,7 @@ If the site binds cookies to a User-Agent value, implement `WebLoginUserAgentPro
 
 ## Register the isolated service
 
-Copy the service declaration from `samples/extension-starter/extension/src/main/AndroidManifest.xml`. Use protocol `2` and a unique private process for every Source.
+Copy the service declaration from `samples/extension-starter/extension/src/main/AndroidManifest.xml`. Set `newshub.extension.protocol` to `ExtensionProtocol.VERSION` of the pinned `extension-api`, and use a unique private process for every Source.
 
 Do not request permissions or add Android components. NewsHub admits only isolated Source services.
 
@@ -102,8 +102,8 @@ The implementation contract is complete when these checks pass:
 - `pageToken`：來源發出的 opaque continuation，須綁定查詢、分類、資料版本及登入情境。
 - `refresh`：預設 false，true 僅用於第一頁，要求重新取得資料。
 - `contextEpoch`：Host 發出的非機密情境識別；變更時來源必須清掉舊目錄與 continuation，不可用作網站授權。
-- `BoardPage.catalogInfo`：可缺省的 `mode`、`updatedAtMillis`、`isStale`、`coverage`。舊來源缺省時表示未知；部分目錄必須回報 PARTIAL，更新失敗回退不可更新原時間。
+- `BoardPage.catalogInfo`：可缺省的 `mode`、`updatedAtMillis`、`isStale`、`coverage`。缺省時表示未知；部分目錄必須回報 PARTIAL，更新失敗回退不可更新原時間。
 
 先取得帶目前情境的第一頁再讀分類，避免回傳上一帳號的分類。目錄刷新必須可取消、single flight，最多 60 秒、50 次 HTTP request（包含 redirect）、同時 2 次 request。禁止背景無限爬取；登入過期不得回退受限快取。來源內記憶體目錄與 Host 近期結果快取是不同資料，不得混用。
 
-支援登入的來源必須在 `catalogInfo.contextEpoch` 回傳已套用的 request 世代。Host 在發布前檢查回應；缺乏此確認的舊版登入來源會顯示更新提示。匿名舊來源仍可使用未知 metadata。來源收到 null epoch 時不得重用／回退帳號目錄，也不得覆寫另一個消費者的有效目錄；舊 Host 需要更新後才能可靠接續這類目錄分頁。
+支援登入的來源必須在 `catalogInfo.contextEpoch` 回傳已套用的 request 世代。Host 在發布前檢查回應，缺乏此確認時拒絕該頁並提示更新擴充。匿名來源可缺省 `catalogInfo`。來源收到 null epoch 時不得重用／回退帳號目錄，也不得覆寫另一個消費者的有效目錄。

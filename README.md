@@ -1,34 +1,12 @@
 # NewsHub
 
-一個整合多個討論板的 Android 閱讀器，讓你在同一個地方瀏覽 Komica、巴哈姆特等論壇的最新貼文。
+一個整合多個討論板的 Android 閱讀器，讓你在同一個地方瀏覽巴哈姆特、PTT、Komica、Hacker News 等論壇的最新貼文。
 
-## 功能介紹
-
-### 訂閱你喜歡的板塊
-
-從內建的論壇來源中選擇你感興趣的板塊，加入訂閱清單，隨時掌握最新動態。
-
-### 建立個人化的收藏集
-
-將不同論壇的板塊組合成一個「收藏集」，例如把 Komica 的動漫板和巴哈姆特的遊戲板放在一起，用單一時間軸瀏覽所有內容。
-
-### 閱讀貼文與留言
-
-- 支援點擊預覽引用內容（例如 >>12345678）
-- 以樹狀結構瀏覽留言串
-- 點擊圖片放大查看、播放影片
-
-### 擴充套件系統
-
-除了內建支援的論壇，你也可以從擴充套件商城安裝社群提供的第三方來源，擴充 NewsHub 支援的論壇範圍。
-
-## 支援的論壇
-
-| 來源           | 板塊            |
-|--------------|---------------|
-| Komica       | 綜合、twocat 等多個板塊 |
-| 巴哈姆特 (Gamer) | 多個哈啦板         |
-| 第三方擴充套件      | 透過擴充套件商城安裝    |
+<p align="center">
+  <img src="docs/assets/screenshots/timeline.webp" width="240" alt="收藏集時間軸">
+  <img src="docs/assets/screenshots/thread.webp" width="240" alt="閱讀討論串">
+  <img src="docs/assets/screenshots/gallery.webp" width="240" alt="看圖器">
+</p>
 
 ## 安裝方式
 
@@ -36,7 +14,80 @@
 2. 下載最新版本的 `.apk` 檔案
 3. 在手機上開啟 `.apk` 並允許安裝未知來源的應用程式
 
-### 發佈自動化狀態
+## 使用流程
+
+### 1. 從套件市集安裝論壇來源
+
+NewsHub 本身不綁定任何論壇，每個論壇都是一個擴充套件。到底部的「Boards」分頁，點右上角「Marketplace」，安裝想看的論壇。安裝後，該論壇的看板會出現在 Boards 分頁，可以直接用「+」把看板加進收藏集。
+
+<p align="center">
+  <img src="docs/assets/screenshots/marketplace.webp" width="240" alt="套件市集">
+  <img src="docs/assets/screenshots/boards.webp" width="240" alt="Boards 分頁">
+</p>
+
+### 2. 建立收藏集
+
+收藏集把不同論壇的看板放進同一條時間軸，例如巴哈姆特的遊戲板、Hacker News 和 PTT 的 NBA 板。開啟側邊選單，點「New Collection」，輸入名稱、選個 Emoji，再點右下角挑選看板。挑選看板時可以按論壇、分類篩選，或直接搜尋所有來源的看板。
+
+<p align="center">
+  <img src="docs/assets/screenshots/new-collection.webp" width="240" alt="新增收藏集">
+  <img src="docs/assets/screenshots/pick-boards.webp" width="240" alt="選擇看板">
+  <img src="docs/assets/screenshots/drawer.webp" width="240" alt="側邊選單中的收藏集">
+</p>
+
+### 3. 瀏覽時間軸
+
+收藏集的時間軸會合併所有看板的新貼文，上方的標籤可以只看某個論壇。右上角可以在兩種瀏覽方式間切換：
+
+- **高密度掃讀**：標題、摘要與縮圖，一次看更多貼文
+- **媒體優先瀏覽**：放大圖片與影音預覽
+
+<p align="center">
+  <img src="docs/assets/screenshots/timeline.webp" width="240" alt="高密度掃讀">
+  <img src="docs/assets/screenshots/timeline-media.webp" width="240" alt="媒體優先瀏覽">
+</p>
+
+### 4. 閱讀討論串
+
+點進貼文即可閱讀全文與回覆。
+
+- 點擊引用（例如 `>>12345678`）會跳出預覽，也能跳到原文
+- 每則回覆會標示「被 N 則引用」，方便追蹤討論脈絡
+- 點擊圖片開啟看圖器，可左右滑動，或從下方縮圖列快速切換
+- 右上角可以收藏貼文，或在瀏覽器開啟原文
+
+<p align="center">
+  <img src="docs/assets/screenshots/replies.webp" width="240" alt="回覆列表">
+  <img src="docs/assets/screenshots/quote-preview.webp" width="240" alt="引用預覽">
+  <img src="docs/assets/screenshots/gallery.webp" width="240" alt="看圖器">
+</p>
+
+### 5. 調整閱讀體驗
+
+在「設定 → 閱讀體驗」可以調整時間軸預設樣式、回覆排列方式（依時間序或 FB 留言風格分層），以及貼文何時算已讀。設定頁也能查看閱讀紀錄與收藏的貼文。
+
+<p align="center">
+  <img src="docs/assets/screenshots/reading-settings.webp" width="240" alt="閱讀體驗設定">
+</p>
+
+## 支援的論壇
+
+官方套件市集目前提供：
+
+| 套件            | 說明                          |
+|---------------|-----------------------------|
+| Gamer 巴哈姆特    | 哈啦區看板                       |
+| PTT 批踢踢實業坊    | 各看板                         |
+| Komica        | Sora、Nagatoyuki、Wtako 等 5 個來源 |
+| Komica2       | Twocat、Sora、Zawarudo        |
+| Mobile01      | 討論區                         |
+| EYNY 伊莉討論區    | 討論區                         |
+| X岛            | 匿名討論版                       |
+| Hacker News   | Top / New / Best、Ask HN、Show HN |
+
+也可以在 Marketplace 的「管理來源」加入第三方 repository，安裝社群提供的套件。
+
+## 發佈自動化狀態
 
 本專案不使用 GitHub Actions。推送 canonical `vMAJOR.MINOR.PATCH` tag 時，GCP
 Cloud Build 的獨立 app-release trigger 會從該 tag 的精確 commit 建置 APK、以既有
@@ -44,11 +95,6 @@ production keystore 簽署、驗證版本／SHA-256／signer certificate，最�
 Release。Trigger 與 secrets 直接以 `gcloud` 管理。
 
 Extension 發版是手動步驟，說明在 `komicaviewer/extensions-source`。目前沒有自動健康檢查。
-
-## 開始使用
-
-1. **建立收藏集**：開啟側邊選單，點擊右上方的 + 號，新增一個 Collection，並在其中加入 Boards。
-2. **開始閱讀**：在收藏集的時間軸上瀏覽所有訂閱板塊的最新貼文
 
 ## Roadmap
 
@@ -96,4 +142,4 @@ graph TD
 - [查閱 extension bundle contract](docs/extension-bundles.md)
 - [排解 extension 與 repository 問題](docs/extension-troubleshooting.md)
 
-可直接複製的專案位於 [`samples/extension-starter`](samples/extension-starter)。APK 內 JSON registry 為不支援的舊格式。
+可直接複製的專案位於 [`samples/extension-starter`](samples/extension-starter)。

@@ -1,9 +1,9 @@
 package com.example.newshub.extension
 
-import tw.kevinzhang.extension_api.NetworkOperations
-import tw.kevinzhang.extension_api.SourceNetwork
-import tw.kevinzhang.extension_api.SourceNetworkRequest
-import tw.kevinzhang.extension_api.SourceNetworkResponse
+import com.twkevinzhang.extension_api.NetworkOperations
+import com.twkevinzhang.extension_api.SourceNetwork
+import com.twkevinzhang.extension_api.SourceNetworkRequest
+import com.twkevinzhang.extension_api.SourceNetworkResponse
 
 /** Keeps request construction testable while the Host owns sockets and credentials. */
 class BrokerNetworkAdapter(private val network: SourceNetwork) {

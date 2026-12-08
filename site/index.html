@@ -1,263 +1,336 @@
 <!doctype html>
-<html lang="zh-Hant-TW">
+<html lang="zh-Hant-TW" data-type="software" data-radius="soft" data-ground="sand" data-buttons="pill" data-motion>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NewsHub — 所有討論板，一條時間軸</title>
-<meta name="description" content="Android 討論板閱讀器。PTT、Komica、巴哈姆特、伊莉、Mobile01、Hacker News 集中在同一條時間軸。">
-<meta name="theme-color" content="#1E2B4B">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+  if (location.hostname === 'newshub.twkevinzhang.com') {
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = 'https://www.googletagmanager.com/gtag/js?id=G-MXCH3DNVT5';
+    document.head.appendChild(s);
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { dataLayer.push(arguments); };
+    gtag('js', new Date());
+    gtag('config', 'G-MXCH3DNVT5');
+  }
+</script>
+<title>NewsHub：Android 討論板閱讀器，八個論壇一條時間軸</title>
+<meta name="description" content="把 PTT、巴哈姆特、Komica、Hacker News 等論壇的看板放進同一個收藏集，新貼文依時間合併。開源 APK，Android 10 以上可裝。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NewsHub：Android 討論板閱讀器">
+<meta property="og:description" content="八個論壇的看板，合併成一條時間軸。">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="img/icon.svg" type="image/svg+xml">
-<meta property="og:title" content="NewsHub">
-<meta property="og:description" content="所有討論板，一條時間軸。">
-<meta property="og:image" content="img/timeline.webp">
+<meta name="theme-color" content="#0f0f0f">
+<link rel="canonical" href="https://newshub.twkevinzhang.com/">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wdth,wght@85..100,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
 <style>
-  :root {
-    --navy: #1E2B4B;
-    --deep: #101A33;
-    --blue: #8090FF;
-    --lilac: #B3BDFF;
-    --magenta: #CF5BF7;
-    --text: #EEF0FF;
-    --muted: #A3ABD0;
-    --line: rgba(179, 189, 255, .16);
-    --font: "Bricolage Grotesque", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
-    --wrap: min(1120px, 100% - 32px);
-  }
-  * { box-sizing: border-box; margin: 0; }
-  html { scroll-behavior: smooth; }
-  body {
-    background: var(--navy);
-    color: var(--text);
-    font: 400 1.0625rem/1.7 var(--font);
-    -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
-  }
-  img { display: block; max-width: 100%; height: auto; }
-  a { color: inherit; }
-  a:focus-visible { outline: 3px solid var(--magenta); outline-offset: 4px; border-radius: 6px; }
+:root {
+  --p-bg: #0f0f0f; --p-surface: #1a1a1a; --p-ink: #ffffff; --p-muted: #8f8f8f;
+  --p-accent: #dafa9c; --p-accent-ink: #0f0f0f; --p-action: #dafa9c; --p-action-ink: #0f0f0f;
+  --p-inv-bg: #ffffff; --p-inv-surface: #ececec; --p-inv-ink: #0f0f0f; --p-inv-muted: #5f5f5f;
+  --p-inv-accent: #0f0f0f; --p-inv-accent-ink: #ffffff; --p-inv-action: #0f0f0f; --p-inv-action-ink: #ffffff;
+  --font-display: "IBM Plex Sans", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+  --font-text: "IBM Plex Sans", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.025em;
+  --display-tracking-xl: -0.035em;
+  --ly-scale: 0.98;
+}
+</style>
+<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/pinned-chapters/moment.js">
+<style>
+  /* the app's own screens: a phone screenshot with the device's rounded glass */
+  .shot { display: block; width: 100%; height: auto; aspect-ratio: 540 / 1200; object-fit: cover; object-position: top; border-radius: 22px; border: 1px solid var(--line); }
+  #hero-h { max-width: 12em; }
 
-  .wrap { width: var(--wrap); margin-inline: auto; }
-
-  /* header */
-  .top {
-    display: flex; align-items: center; justify-content: space-between;
-    padding-block: 20px;
-    position: relative; z-index: 2;
+  /* hero window: three screens rising out of the lit frame */
+  .hero__phones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-6); }
+  @media (min-width: 640px) and (max-width: 1279px) { .hero__phones { grid-template-columns: repeat(3, minmax(0, 200px)); justify-content: center; } }
+  @media (max-width: 639px) {
+    .hero__phones { grid-template-columns: minmax(0, 1fr); width: 72%; margin-inline: auto; }
+    .hero__phones > :not(:first-child) { display: none; }
   }
-  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font-weight: 800; font-size: 1.25rem; letter-spacing: -.01em; }
-  .brand img { width: 36px; height: 36px; }
-  .top nav { display: flex; gap: 24px; font-weight: 500; }
-  .top nav a { text-decoration: none; color: var(--muted); }
-  .top nav a:hover { color: var(--text); }
 
-  /* hero: the N's three strokes, scaled up to the page */
-  .hero { position: relative; isolation: isolate; overflow: hidden; padding-bottom: 96px; }
-  .strokes { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
-  .strokes i { position: absolute; top: -10%; bottom: -10%; border-radius: 999px; }
-  .strokes .s1 { left: 52%; width: 9vw; max-width: 120px; background: var(--blue); opacity: .22; }
-  .strokes .s3 { right: 4%; width: 9vw; max-width: 120px; background: var(--lilac); opacity: .14; }
-  .strokes .s2 {
-    left: 52%; width: 18vw; max-width: 240px;
-    background: var(--magenta); opacity: .5;
-    --skew: 24deg;
-    transform-origin: top left; transform: skewX(var(--skew));
-    animation: sweep 1.1s cubic-bezier(.2, .7, .2, 1) both;
-  }
-  @keyframes sweep { from { transform: skewX(var(--skew)) translateY(-110%); } }
+  /* pinned-chapters: each step's screen stands upright on the lit ground */
+  #collections .mo-pc__visual--lit > img { width: auto; height: 100%; max-width: 100%; max-height: none; aspect-ratio: 540 / 1200; object-fit: cover; object-position: top; border-radius: 18px; }
+  #collections .mo-pc__visual--lit { padding-bottom: 0; align-items: flex-start; overflow: hidden; }
+  #collections:not(.is-live) .mo-pc__visual--lit { aspect-ratio: auto; height: 30svh; }
+  @media (min-width: 640px) and (max-width: 1023px) { #collections:not(.is-live) .mo-pc__visual--lit { height: 18svh; } }
+  @media (max-width: 639px) { #collections:not(.is-live) .mo-pc__visual--lit { height: 26svh; } }
 
-  .hero-grid {
-    display: grid; grid-template-columns: 1.1fr .9fr; gap: 48px; align-items: center;
-    padding-top: 56px;
-  }
-  h1 {
-    font-weight: 800;
-    font-size: clamp(2.75rem, 6.4vw, 5.25rem);
-    line-height: 1.08;
-    letter-spacing: -.02em;
-  }
-  h1 span { display: block; }
-  .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin-top: 40px; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 10px;
-    padding: 16px 28px; border-radius: 999px;
-    background: var(--text); color: var(--deep);
-    font-weight: 800; font-size: 1.125rem; text-decoration: none;
-    transition: background .15s;
-  }
-  .btn:hover { background: var(--lilac); }
-  .btn svg { width: 20px; height: 20px; }
-  .ghost { color: var(--muted); font-weight: 500; text-decoration-thickness: 1px; text-underline-offset: 5px; }
-  .ghost:hover { color: var(--text); }
-  .req { margin-top: 20px; color: var(--muted); font-size: .9375rem; }
+  /* bento: screens rise out of each panel, cut by its foot */
+  #reading .panel { --p-h: 336px; }
+  #reading .panel .shot { position: absolute; left: 50%; top: var(--s-6); width: min(220px, 70%); transform: translateX(-50%); }
+  @media (min-width: 1024px) and (max-width: 1279px) { #reading .panel { --p-h: 300px; } }
+  @media (min-width: 640px) and (max-width: 1023px) { #reading .panel { --p-h: 300px; } }
+  @media (max-width: 639px) { #reading .panel { --p-h: 150px; } #reading .panel .shot { width: 150px; top: var(--s-4); } }
 
-  /* phone frame */
-  .phone {
-    background: var(--deep);
-    border: 10px solid #0A1022;
-    border-radius: 44px;
-    overflow: hidden;
-    box-shadow: 0 40px 80px -30px rgba(5, 8, 20, .8);
-  }
-  .phone img { width: 100%; aspect-ratio: 600 / 1241; object-fit: cover; object-position: top; }
-  .hero .phone { width: min(360px, 100%); justify-self: center; }
+  #reading .reading__more { margin-top: var(--s-5); }
 
-  /* sources */
-  .sources { background: var(--deep); padding-block: 40px; }
-  .sources ul {
-    list-style: none; padding: 0;
-    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px 32px;
-  }
-  .sources li { display: flex; align-items: center; gap: 12px; font-weight: 500; white-space: nowrap; }
-  .sources img { width: 40px; height: 40px; border-radius: 10px; object-fit: contain; }
+  /* sources: the eight forums into one timeline */
+  #sources .panel { --p-h: 400px; }
+  #sources .src-stats { display: grid; gap: var(--s-6); align-content: start; }
+  #faq .faq__marks { display: flex; gap: var(--s-3); }
+  @media (min-width: 640px) and (max-width: 1023px) { #sources .panel { --p-h: 460px; } #sources .src-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gutter); } }
+  @media (max-width: 639px) { #sources .panel { --p-h: 300px; } #sources .src-stats { gap: var(--s-4); } }
 
-  /* features */
-  section h2 {
-    font-weight: 800;
-    font-size: clamp(1.75rem, 3.6vw, 2.75rem);
-    line-height: 1.2;
-    letter-spacing: -.01em;
-  }
-  section p.lede { margin-top: 12px; color: var(--muted); max-width: 30em; }
-
-  .read { padding-block: 120px; }
-  .read-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px 96px; }
-  .read-item .phone { width: min(320px, 100%); margin-bottom: 36px; }
-  .read-item:nth-child(2) { margin-top: 160px; }
-
-  .ext { background: var(--deep); padding-block: 120px; position: relative; overflow: hidden; }
-  .ext-grid { display: grid; grid-template-columns: .9fr 1.1fr; gap: 64px; align-items: center; }
-  .stack { position: relative; height: 640px; }
-  .stack .phone { position: absolute; width: 300px; }
-  .stack .phone:first-child { left: 0; top: 0; }
-  .stack .phone:last-child { left: 200px; top: 80px; border-color: #050914; }
-
-  .end { padding-block: 128px; text-align: center; }
-  .end img { width: 96px; height: 96px; margin: 0 auto 32px; }
-  .end .cta { justify-content: center; }
-
-  footer { border-top: 1px solid var(--line); padding-block: 28px; color: var(--muted); font-size: .9375rem; }
-  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
-  footer nav { display: flex; gap: 24px; }
-  footer a { text-decoration: none; }
-  footer a:hover { color: var(--text); }
-
-  @media (max-width: 860px) {
-    .hero { padding-bottom: 64px; }
-    .hero-grid, .ext-grid, .read-grid { grid-template-columns: 1fr; }
-    .hero-grid { padding-top: 24px; gap: 56px; }
-    .strokes .s1 { left: 40%; }
-    .strokes .s2 { left: 0; width: 34vw; --skew: 18deg; }
-    .strokes .s1, .strokes .s3 { width: 14vw; }
-    .read { padding-block: 80px; }
-    .read-item:nth-child(2) { margin-top: 0; }
-    .read-item .phone { margin-inline: auto; }
-    .ext { padding-block: 80px; }
-    .stack { height: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    .stack .phone { position: static; width: auto; border-width: 6px; border-radius: 28px; }
-    .sources ul { justify-content: flex-start; }
-    .top nav .hide-sm { display: none; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    .strokes .s2 { animation: none; }
-  }
+  /* repos: the source manager screen */
+  @media (min-width: 1024px) and (max-width: 1279px) { #repos .frame--split { --ratio: 110%; } }
+  #repos .frame .shot { position: absolute; left: 50%; top: 56px; width: min(300px, 60%); transform: translateX(-50%); }
 </style>
 </head>
 <body>
+<!-- type: software (an Android reader app, open source)
+     deal: hero centred, nav nav-mega, close close-type, footer footer-dark, rhythm dark-band (#sources), buttons pill,
+     mark stack (replaced by the client's own logo img/icon.svg), ground sand, palette soot-pale-lime, type plex;
+     effect silk-folds in the hero window; grounds none
+     moments: pinned-chapters (#collections: the three steps of building a collection) (one moment: a short page of seven sections) -->
 
-<header class="hero">
-  <div class="strokes" aria-hidden="true"><i class="s1"></i><i class="s2"></i><i class="s3"></i></div>
-  <div class="wrap top">
-    <a class="brand" href="./"><img src="img/icon.svg" alt="" width="36" height="36">NewsHub</a>
-    <nav>
-      <a class="hide-sm" href="https://github.com/komicaviewer/NewsHub">GitHub</a>
-      <a href="https://github.com/komicaviewer/NewsHub/blob/main/docs/third-party-extension.md">開發者</a>
-    </nav>
-  </div>
-  <div class="wrap hero-grid">
-    <div>
-      <h1><span>所有討論板，</span><span>一條時間軸。</span></h1>
-      <div class="cta">
-        <a class="btn" href="https://github.com/komicaviewer/NewsHub/releases/latest">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>
-          下載 APK
-        </a>
-        <a class="ghost" href="https://github.com/komicaviewer/NewsHub">在 GitHub 查看</a>
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">跳到主要內容</a>
+    <a class="nav__logo" href="#top"><img src="img/icon.svg" alt="" width="24" height="24">NewsHub</a>
+    <nav class="nav__links" aria-label="主選單">
+      <div class="nav__item">
+        <a class="nav__link" href="#collections">收藏集 <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <div class="menu-col span-3">
+              <p class="t-label">建立收藏集</p>
+              <a href="#install">安裝套件<span>從市集挑想看的論壇</span></a>
+              <a href="#pick">挑選看板<span>跨論壇搜尋與篩選</span></a>
+              <a href="#timeline">時間軸<span>新貼文依時間合併</span></a>
+            </div>
+            <div class="menu-col span-3">
+              <p class="t-label">閱讀</p>
+              <a href="#quotes">引用預覽<span>點引用就看原文</span></a>
+              <a href="#settings">閱讀設定<span>回覆排序與已讀規則</span></a>
+            </div>
+            <a class="menu-card span-3 start-10" href="#gallery">
+              <div class="panel"><img class="frame__img" width="540" height="1200" src="img/shot-gallery.webp" srcset="img/shot-gallery-160.webp 160w, img/shot-gallery-300.webp 300w, img/shot-gallery.webp 540w" sizes="300px" alt="看圖器，下方有縮圖列" loading="lazy"></div>
+              <span class="t-card">看圖器</span>
+              <span class="t-small muted">左右滑動看整串圖片</span>
+            </a>
+          </div>
+        </div>
       </div>
-      <p class="req">Android 10 以上</p>
+      <div class="nav__item"><a class="nav__link" href="#reading">閱讀</a></div>
+      <div class="nav__item"><a class="nav__link" href="#sources">論壇</a></div>
+      <div class="nav__item"><a class="nav__link" href="#repos">自架</a></div>
+      <div class="nav__item"><a class="nav__link" href="#faq">問題</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="https://github.com/komicaviewer/NewsHub/releases/latest">下載 APK</a>
     </div>
-    <div class="phone"><img src="img/timeline.webp" width="600" height="1241" alt="NewsHub 收藏集時間軸，PTT 各看板的新文章依時間排列"></div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="選單">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
   </div>
 </header>
 
-<main>
-  <div class="sources">
-    <ul class="wrap" aria-label="支援的討論板">
-      <li><img src="img/src-ptt.webp" alt="" width="40" height="40">PTT</li>
-      <li><img src="img/src-komica.webp" alt="" width="40" height="40">Komica</li>
-      <li><img src="img/src-komica2.webp" alt="" width="40" height="40">Komica2</li>
-      <li><img src="img/src-gamer.webp" alt="" width="40" height="40">巴哈姆特</li>
-      <li><img src="img/src-eyny.webp" alt="" width="40" height="40">伊莉</li>
-      <li><img src="img/src-mobile01.webp" alt="" width="40" height="40">Mobile01</li>
-      <li><img src="img/src-hackernews.webp" alt="" width="40" height="40">Hacker News</li>
-    </ul>
-  </div>
+<main id="top">
+  <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text">
+      <div class="hero__c">
+        <h1 id="hero-h">Android 討論板閱讀器，八個論壇一條時間軸</h1>
+        <p class="hero__lead">裝上論壇套件，把 PTT、巴哈姆特、Komica 到 Hacker News 的看板放進同一個收藏集，新貼文依時間排好。開源，Android 10 以上可裝。</p>
+        <div class="btn-row"><a class="btn btn--primary" href="https://github.com/komicaviewer/NewsHub/releases/latest">下載 APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a><a class="btn btn--secondary" href="#collections">看怎麼建收藏集</a></div>
+      </div>
+      <div class="hero__window" data-fx="silk-folds" data-fx-seed="7" role="img" aria-label="NewsHub 的收藏集時間軸、討論串與引用預覽三個畫面">
+        <div class="ly-piece" aria-hidden="true">
+          <div class="ui hero__phones">
+            <img class="shot" src="img/shot-timeline.webp" srcset="img/shot-timeline-160.webp 160w, img/shot-timeline-300.webp 300w, img/shot-timeline.webp 540w" sizes="(max-width: 639px) 72vw, (max-width: 1279px) 200px, 280px" alt="" width="540" height="1200" fetchpriority="high">
+            <img class="shot" src="img/shot-thread.webp" srcset="img/shot-thread-160.webp 160w, img/shot-thread-300.webp 300w, img/shot-thread.webp 540w" sizes="(max-width: 639px) 72vw, (max-width: 1279px) 200px, 280px" alt="" width="540" height="1200">
+            <img class="shot" src="img/shot-quote-preview.webp" srcset="img/shot-quote-preview-160.webp 160w, img/shot-quote-preview-300.webp 300w, img/shot-quote-preview.webp 540w" sizes="(max-width: 639px) 72vw, (max-width: 1279px) 200px, 280px" alt="" width="540" height="1200">
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </section>
 
-  <section class="read">
-    <div class="wrap read-grid">
-      <div class="read-item">
-        <div class="phone"><img src="img/boards.webp" width="600" height="1241" alt="看板目錄，Hacker News 與 Twocat 的看板可一鍵加入" loading="lazy"></div>
-        <h2>挑看板，放進收藏集</h2>
-        <p class="lede">不同網站的看板混在一起，按時間排好。</p>
+  <section class="section" id="collections" style="--h: 2" data-moment="pinned-chapters" aria-labelledby="collections-h">
+    <div class="wrap mo-pc__grid">
+      <div class="mo-pc__text">
+        <h2 id="collections-h">三步建好收藏集</h2>
+        <ol class="mo-pc__steps">
+          <li class="mo-pc__step" id="install">
+            <h3>從市集安裝論壇套件</h3>
+            <p>NewsHub 不綁任何論壇。到 Boards 分頁點 Marketplace，裝想看的論壇。</p>
+            <figure class="mo-pc__visual mo-pc__visual--lit"><img src="img/shot-marketplace.webp" srcset="img/shot-marketplace-160.webp 160w, img/shot-marketplace-300.webp 300w, img/shot-marketplace.webp 540w" sizes="(min-width: 1024px) 240px, 140px" alt="套件市集，列出巴哈姆特、PTT、Komica 等可安裝的論壇" width="540" height="925" loading="lazy"></figure>
+          </li>
+          <li class="mo-pc__step" id="pick">
+            <h3>挑看板放進收藏集</h3>
+            <p>依論壇、分類篩選，或一次搜尋所有已裝論壇的看板。</p>
+            <figure class="mo-pc__visual mo-pc__visual--lit"><img src="img/shot-pick-boards.webp" srcset="img/shot-pick-boards-160.webp 160w, img/shot-pick-boards-300.webp 300w, img/shot-pick-boards.webp 540w" sizes="(min-width: 1024px) 240px, 140px" alt="選擇看板畫面，可依論壇與分類篩選" width="540" height="1200" loading="lazy"></figure>
+          </li>
+          <li class="mo-pc__step" id="timeline">
+            <h3>在一條時間軸上讀</h3>
+            <p>所有看板的新貼文依時間合併，上方標籤可只看單一論壇。</p>
+            <figure class="mo-pc__visual mo-pc__visual--lit"><img src="img/shot-timeline.webp" srcset="img/shot-timeline-160.webp 160w, img/shot-timeline-300.webp 300w, img/shot-timeline.webp 540w" sizes="(min-width: 1024px) 240px, 140px" alt="收藏集時間軸，不同論壇的新貼文依時間排列" width="540" height="1200" loading="lazy"></figure>
+          </li>
+        </ol>
       </div>
-      <div class="read-item">
-        <div class="phone"><img src="img/thread.webp" width="600" height="1241" alt="文章內頁，顯示原 PO 的貼文內容" loading="lazy"></div>
-        <h2>點進去就讀</h2>
-        <p class="lede">引用預覽、樹狀留言、圖片放大。</p>
-      </div>
+      <div class="mo-pc__visuals frame"></div>
     </div>
   </section>
 
-  <section class="ext">
-    <div class="wrap ext-grid">
-      <div>
-        <h2>來源，由你決定</h2>
-        <p class="lede">從 repo 安裝擴充套件，也能加入自己的 repo。</p>
-      </div>
-      <div class="stack">
-        <div class="phone"><img src="img/extensions.webp" width="600" height="1241" alt="擴充套件商城，已安裝 PTT、Komica、巴哈姆特等七個來源" loading="lazy"></div>
-        <div class="phone"><img src="img/repos.webp" width="600" height="1241" alt="管理來源畫面，可新增公開 HTTPS 或 GitHub private 的 extensions repo" loading="lazy"></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="end">
+  <section class="section g2" id="reading" aria-labelledby="reading-h">
     <div class="wrap">
-      <img src="img/icon.svg" alt="" width="96" height="96">
-      <h2>開始讀</h2>
-      <div class="cta">
-        <a class="btn" href="https://github.com/komicaviewer/NewsHub/releases/latest">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>
-          下載 APK
-        </a>
+      <div class="group">
+        <div class="section-head">
+          <h2 id="reading-h">討論串的閱讀工具。<span class="muted">引用、回覆和圖片都不用離開原串。</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--row card--open span-6" id="quotes">
+            <h3>點引用就預覽原文</h3>
+            <p>點 &gt;&gt;12345678 這類引用會跳出原文，也能直接跳過去。</p>
+            <div class="panel"><img class="shot" src="img/shot-quote-preview.webp" srcset="img/shot-quote-preview-160.webp 160w, img/shot-quote-preview-300.webp 300w, img/shot-quote-preview.webp 540w" sizes="(max-width: 639px) 150px, 220px" alt="引用預覽視窗浮在討論串上" width="540" height="1200" loading="lazy"></div>
+          </article>
+          <article class="card card--row card--open span-6" id="replies">
+            <h3>標出被引用次數</h3>
+            <p>每則回覆標示被幾則引用，追得到討論脈絡。</p>
+            <div class="panel"><img class="shot" src="img/shot-replies.webp" srcset="img/shot-replies-160.webp 160w, img/shot-replies-300.webp 300w, img/shot-replies.webp 540w" sizes="(max-width: 639px) 150px, 220px" alt="回覆列表，回覆旁標示被引用次數" width="540" height="1200" loading="lazy"></div>
+          </article>
+        </div>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6" id="gallery">
+          <h3>左右滑看整串圖片</h3>
+          <p>看圖器可左右滑，或從下方縮圖列切換。</p>
+          <div class="panel"><img class="shot" src="img/shot-gallery.webp" srcset="img/shot-gallery-160.webp 160w, img/shot-gallery-300.webp 300w, img/shot-gallery.webp 540w" sizes="(max-width: 639px) 150px, 220px" alt="看圖器，下方有縮圖列" width="540" height="1200" loading="lazy"></div>
+        </article>
+        <article class="card card--row card--open span-6" id="settings">
+          <h3>設定回覆排序與已讀</h3>
+          <p>依時間或 FB 留言式分層，也能決定何時算已讀。</p>
+          <div class="panel"><img class="shot" src="img/shot-reading-settings.webp" srcset="img/shot-reading-settings-160.webp 160w, img/shot-reading-settings-300.webp 300w, img/shot-reading-settings.webp 540w" sizes="(max-width: 639px) 150px, 220px" alt="閱讀體驗設定頁" width="540" height="1200" loading="lazy"></div>
+        </article>
+        <p class="span-12 reading__more"><a class="link" href="https://github.com/komicaviewer/NewsHub#使用流程">讀完整使用說明</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-inverse" id="sources" aria-labelledby="sources-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="sources-h">支援的論壇。<span class="muted">每個論壇是一個套件，裝了才會出現。</span></h2>
+      </div>
+      <div class="grid">
+        <div class="src-stats span-5">
+          <div><p class="t-stat">8</p><p class="t-small muted">官方論壇套件</p></div>
+          <div><p class="t-stat">14</p><p class="t-small muted">可訂閱的來源站</p></div>
+          <div><p class="t-stat">10</p><p class="t-small muted">Android 最低版本</p></div>
+        </div>
+        <div class="panel span-6 start-7">
+          <div class="dg" data-diagram><script type="application/json">{
+            "layout": "fanin",
+            "motion": {"pulse": "none"},
+            "alt": "PTT、巴哈姆特、Komica、Komica2、伊莉、Mobile01、X岛與 Hacker News 八個套件的貼文匯入 NewsHub，合併成收藏集時間軸。",
+            "sources": [
+              {"label": "PTT", "icon": "img/src-ptt.svg"},
+              {"label": "巴哈姆特", "icon": "img/src-gamer.svg"},
+              {"label": "Komica", "icon": "img/src-komica.svg", "sub": "5 個來源"},
+              {"label": "Komica2", "icon": "img/src-komica2.svg", "sub": "3 個來源"},
+              {"label": "伊莉", "icon": "img/src-eyny.svg"},
+              {"label": "Mobile01", "icon": "img/src-mobile01.svg"},
+              {"label": "X岛", "icon": "img/src-nmbxd.svg"},
+              {"label": "Hacker News", "icon": "img/src-hackernews.svg"}
+            ],
+            "target": {"label": "NewsHub", "icon": "img/icon.svg"},
+            "then": {"label": "收藏集時間軸", "icon": "ui:list"}
+          }</script></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="repos" aria-labelledby="repos-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="repos-h">自架的套件 repository</h2>
+          <p class="t-lead">在「管理來源」加入公開 HTTPS 或 GitHub private repository，就能安裝社群或自己寫的論壇套件。</p>
+          <p>每個來源在獨立的 isolated service 執行，網路請求由 NewsHub 代為發送。</p>
+          <p><a class="link" href="https://github.com/komicaviewer/NewsHub/blob/main/docs/self-host-extension-repository.md">讀自架 repository 文件</a></p>
+        </div>
+        <div class="frame frame--split span-6 start-7">
+          <div class="stage stage--fade-b"><img class="shot" src="img/repos.webp" srcset="img/repos-160.webp 160w, img/repos-300.webp 300w, img/repos.webp 600w" sizes="300px" alt="管理來源畫面，可新增公開 HTTPS 或 GitHub private 的 repository" width="600" height="1241" loading="lazy"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="faq-h">常見問題</h2>
+          <p class="muted">沒找到答案，就到 GitHub 開 issue。</p>
+          <p><a class="link" href="https://github.com/komicaviewer/NewsHub/issues">到 GitHub 回報問題</a></p>
+          <p class="faq__marks"><span class="ic-tile ic-tile--40"><img class="ic ic-40 ic-ink" loading="lazy" src="assets/icons/github.svg" alt="GitHub" width="40" height="39"></span><span class="ic-tile ic-tile--40"><img class="ic ic-40 ic-land" loading="lazy" src="assets/icons/android.svg" alt="Android" width="40" height="23"></span></p>
+        </div>
+        <div class="faq span-6 start-7">
+          <div class="faq__item"><h3>要去哪裡下載？</h3><p>GitHub Releases 的最新版。下載 .apk 後在手機上開啟，並允許安裝未知來源的應用程式。</p></div>
+          <div class="faq__item"><h3>我的手機能裝嗎？</h3><p>需要 Android 10 以上。</p></div>
+          <div class="faq__item"><h3>裝好後為什麼沒有看板？</h3><p>NewsHub 本身不綁論壇。到 Boards 分頁點 Marketplace，先安裝想看的論壇套件。</p></div>
+          <div class="faq__item"><h3>可以用 GitHub private repository 嗎？</h3><p>可以。在「管理來源」登入 GitHub 後加入。</p></div>
+          <div class="faq__item"><h3>能搜尋文章或備份資料嗎？</h3><p>還不行。搜尋文章、資料備份與還原都在 Roadmap 上。</p></div>
+        </div>
       </div>
     </div>
   </section>
 </main>
 
-<footer>
+<footer class="footer closing footer--dark ground-inverse" id="contact" aria-labelledby="close-h">
   <div class="wrap">
-    <span>NewsHub</span>
-    <nav>
-      <a href="https://github.com/komicaviewer/NewsHub">GitHub</a>
-      <a href="https://github.com/komicaviewer/NewsHub/blob/main/docs/third-party-extension.md">開發者文件</a>
-      <a href="https://github.com/komicaviewer/NewsHub/issues">回報問題</a>
-    </nav>
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">在 Android 上開始讀</h2>
+        <p>免費下載，從 GitHub Releases 安裝，Android 10 以上。</p>
+      </div>
+      <a class="btn btn--primary btn--xl btn--wide" href="https://github.com/komicaviewer/NewsHub/releases/latest">下載 APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top"><img src="img/icon.svg" alt="" width="24" height="24" loading="lazy">NewsHub</a>
+          <p class="footer__lede">開源的 Android 討論板閱讀器。</p>
+        </div>
+        <div class="span-2 footer__col"><h3>App</h3><ul><li><a href="#collections">收藏集</a></li><li><a href="#reading">閱讀</a></li><li><a href="#sources">論壇</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>開發者</h3><ul><li><a href="https://github.com/komicaviewer/NewsHub/blob/main/docs/third-party-extension.md">寫第三方套件</a></li><li><a href="https://github.com/komicaviewer/NewsHub/tree/main/samples/extension-starter">套件範本</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>文件</h3><ul><li><a href="https://github.com/komicaviewer/NewsHub/blob/main/docs/self-host-extension-repository.md">自架 repository</a></li><li><a href="https://github.com/komicaviewer/NewsHub/blob/main/docs/extension-troubleshooting.md">排解套件問題</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>專案</h3><ul><li><a href="https://github.com/komicaviewer/NewsHub">GitHub</a></li><li><a href="https://github.com/komicaviewer/NewsHub/releases">所有版本</a></li><li><a href="https://github.com/komicaviewer/NewsHub/issues">回報問題</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 NewsHub</span>
+        <span>論壇名稱與標誌為其所有者之商標</span>
+      </div>
+    </div>
   </div>
 </footer>
 
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/diagrams/mount.js"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace 'tw.kevinzhang.extension_api'
+    namespace 'com.twkevinzhang.extension_api'
     compileSdk 35
 
     defaultConfig {

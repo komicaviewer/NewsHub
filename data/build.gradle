@@ -29,7 +29,7 @@ android {
     kotlinOptions {
         jvmTarget = '1.8'
     }
-    namespace 'tw.kevinzhang.data'
+    namespace 'com.twkevinzhang.data'
     sourceSets {
         androidTest.assets.srcDir "$projectDir/schemas"
     }
