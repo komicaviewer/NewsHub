@@ -39,7 +39,9 @@ jsoup = "1.12.1"
 coroutines = "1.6.4"
 
 # Image Loading
-coil = "2.2.0"
+coil = "2.7.0"
+haze = "1.2.2"
+telephoto = "0.15.1"
 
 # UI
 reorderable = "2.3.3"
@@ -117,6 +119,8 @@ coroutines-okhttp = { group = "ru.gildor.coroutines", name = "kotlin-coroutines-
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 coil-video = { group = "io.coil-kt", name = "coil-video", version.ref = "coil" }
 coil-gif = { group = "io.coil-kt", name = "coil-gif", version.ref = "coil" }
+haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
+telephoto-zoomable-image-coil = { group = "me.saket.telephoto", name = "zoomable-image-coil", version.ref = "telephoto" }
 
 # UI
 reorderable = { group = "sh.calvin.reorderable", name = "reorderable", version.ref = "reorderable" }

@@ -143,6 +143,8 @@ dependencies {
     implementation libs.androidx.lifecycle.runtime.compose
     implementation libs.gson
     implementation libs.bundles.coil
+    implementation libs.haze
+    implementation libs.telephoto.zoomable.image.coil
     implementation libs.bundles.media
     implementation libs.reorderable
     // unit test

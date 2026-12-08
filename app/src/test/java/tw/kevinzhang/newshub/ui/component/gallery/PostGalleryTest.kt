@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.kevinzhang.extension_api.model.Paragraph
+import tw.kevinzhang.extension_api.model.RichTextRun
 
 class PostGalleryTest {
 
@@ -48,82 +49,46 @@ class PostGalleryTest {
     }
 
     @Test
-    fun galleryPanelState_mediaTapMovesBetweenImmersiveAndExpanded() {
-        assertEquals(
-            GalleryPanelState.Expanded,
-            GalleryPanelState.Immersive.onMediaTap(),
+    fun galleryCaption_joinsTextParagraphsAndSkipsMedia() {
+        val result = galleryCaption(
+            listOf(
+                Paragraph.ReplyTo(targetId = "123"),
+                Paragraph.Text("  first line  "),
+                Paragraph.ImageInfo(raw = "https://example.com/1.jpg"),
+                Paragraph.Quote("quoted"),
+                Paragraph.RichText(listOf(RichTextRun("rich "), RichTextRun("text"))),
+                Paragraph.Text("   "),
+                Paragraph.Link("https://example.com"),
+            ),
         )
+
         assertEquals(
-            GalleryPanelState.Immersive,
-            GalleryPanelState.Expanded.onMediaTap(),
+            ">>123\nfirst line\n> quoted\nrich text\nhttps://example.com",
+            result,
         )
     }
 
     @Test
-    fun galleryPanelVisibleFraction_tracksDragOffset() {
-        assertEquals(
-            1f,
-            galleryPanelVisibleFraction(
-                offset = 0f,
-                dragRange = 400f,
-                fallbackState = GalleryPanelState.Immersive,
+    fun galleryCaption_isEmptyWhenPostHasOnlyMedia() {
+        val result = galleryCaption(
+            listOf(
+                Paragraph.ImageInfo(raw = "https://example.com/1.jpg"),
+                Paragraph.VideoInfo(url = "https://example.com/video.mp4"),
             ),
         )
-        assertEquals(
-            0.5f,
-            galleryPanelVisibleFraction(
-                offset = 200f,
-                dragRange = 400f,
-                fallbackState = GalleryPanelState.Immersive,
-            ),
-        )
-        assertEquals(
-            0f,
-            galleryPanelVisibleFraction(
-                offset = 400f,
-                dragRange = 400f,
-                fallbackState = GalleryPanelState.Expanded,
-            ),
-        )
+
+        assertEquals("", result)
     }
 
     @Test
-    fun galleryPanelVisibleFraction_clampsOffsetToAnchors() {
-        assertEquals(
-            1f,
-            galleryPanelVisibleFraction(
-                offset = -100f,
-                dragRange = 400f,
-                fallbackState = GalleryPanelState.Immersive,
-            ),
-        )
-        assertEquals(
-            0f,
-            galleryPanelVisibleFraction(
-                offset = 500f,
-                dragRange = 400f,
-                fallbackState = GalleryPanelState.Expanded,
-            ),
-        )
+    fun galleryChrome_imagePageFollowsTapToggle() {
+        assertEquals(GalleryChrome(showTopBar = true, showBottomPanel = true), galleryChrome(true, isVideoPage = false))
+        assertEquals(GalleryChrome(showTopBar = false, showBottomPanel = false), galleryChrome(false, isVideoPage = false))
     }
 
     @Test
-    fun galleryPanelVisibleFraction_usesFallbackUntilAnchorsAreReady() {
-        assertEquals(
-            1f,
-            galleryPanelVisibleFraction(
-                offset = Float.NaN,
-                dragRange = 0f,
-                fallbackState = GalleryPanelState.Expanded,
-            ),
-        )
-        assertEquals(
-            0f,
-            galleryPanelVisibleFraction(
-                offset = Float.NaN,
-                dragRange = Float.NaN,
-                fallbackState = GalleryPanelState.Immersive,
-            ),
-        )
+    fun galleryChrome_videoPageKeepsTopBarAndLeavesPlayerControlsUncovered() {
+        assertEquals(GalleryChrome(showTopBar = true, showBottomPanel = false), galleryChrome(true, isVideoPage = true))
+        assertEquals(GalleryChrome(showTopBar = true, showBottomPanel = false), galleryChrome(false, isVideoPage = true))
     }
 }
