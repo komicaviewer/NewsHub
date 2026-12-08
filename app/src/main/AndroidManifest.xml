@@ -13,12 +13,12 @@
 
     <queries>
         <intent>
-            <action android:name="tw.kevinzhang.newshub.extension.SERVICE" />
+            <action android:name="com.twkevinzhang.newshub.extension.SERVICE" />
         </intent>
     </queries>
 
     <application
-        android:name="tw.kevinzhang.newshub.App"
+        android:name="com.twkevinzhang.newshub.App"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -41,7 +41,7 @@
         </provider>
 
         <activity
-            android:name="tw.kevinzhang.newshub.MainActivity"
+            android:name="com.twkevinzhang.newshub.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="locale"
@@ -57,7 +57,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
 
                 <data
-                    android:scheme="tw.kevinzhang.newshub.oauth"
+                    android:scheme="com.twkevinzhang.newshub.oauth"
                     android:host="callback" />
             </intent-filter>
         </activity>

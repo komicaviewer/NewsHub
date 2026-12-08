@@ -6,14 +6,14 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import tw.kevinzhang.extension_api.AuthState
-import tw.kevinzhang.extension_api.AuthenticationSession
-import tw.kevinzhang.extension_api.SourceNetwork
-import tw.kevinzhang.extension_api.SourceNetworkResponse
-import tw.kevinzhang.extension_api.SourceRuntime
-import tw.kevinzhang.extension_api.model.BoardPageRequest
-import tw.kevinzhang.extension_api.model.BoardQuery
-import tw.kevinzhang.extension_api.model.Paragraph
+import com.twkevinzhang.extension_api.AuthState
+import com.twkevinzhang.extension_api.AuthenticationSession
+import com.twkevinzhang.extension_api.SourceNetwork
+import com.twkevinzhang.extension_api.SourceNetworkResponse
+import com.twkevinzhang.extension_api.SourceRuntime
+import com.twkevinzhang.extension_api.model.BoardPageRequest
+import com.twkevinzhang.extension_api.model.BoardQuery
+import com.twkevinzhang.extension_api.model.Paragraph
 
 /** Drives the Source through a fake Host runtime, the same way NewsHub calls it. */
 class ExampleSourceTest {

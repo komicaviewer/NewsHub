@@ -19,7 +19,7 @@ android {
     testOptions {
         unitTests.includeAndroidResources = true
     }
-    namespace 'tw.kevinzhang.extension_loader'
+    namespace 'com.twkevinzhang.extension_loader'
 }
 
 dependencies {

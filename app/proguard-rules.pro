@@ -12,19 +12,19 @@
 
 # Marketplace models deserialized by Gson through reflection. Keep their class
 # identities, fields, and constructors stable for the current repo formats.
--keep class tw.kevinzhang.marketplace.data.RepoMetadata { *; }
--keep class tw.kevinzhang.marketplace.data.RemoteExtensionDto { *; }
--keep class tw.kevinzhang.marketplace.data.RemoteSourceDto { *; }
+-keep class com.twkevinzhang.marketplace.data.RepoMetadata { *; }
+-keep class com.twkevinzhang.marketplace.data.RemoteExtensionDto { *; }
+-keep class com.twkevinzhang.marketplace.data.RemoteSourceDto { *; }
 
 # SerializableCookie — serialized to/from SharedPreferences with TypeToken<List<...>>
--keepclassmembers class tw.kevinzhang.newshub.auth.SourceCookieJar$StoredCookie { *; }
+-keepclassmembers class com.twkevinzhang.newshub.auth.SourceCookieJar$StoredCookie { *; }
 
 # AIDL descriptors and callback stubs cross the isolated-process Binder boundary.
--keep class tw.kevinzhang.extension_api.** { *; }
--keep interface tw.kevinzhang.extension_api.** { *; }
+-keep class com.twkevinzhang.extension_api.** { *; }
+-keep interface com.twkevinzhang.extension_api.** { *; }
 
 # CommentRes — deserialized from Gamer API JSON response
--keepclassmembers class tw.kevinzhang.gamer_api.parser.CommentListParser$CommentRes { *; }
+-keepclassmembers class com.twkevinzhang.gamer_api.parser.CommentListParser$CommentRes { *; }
 
 # -----------------------------------------------------------------------
 # OkHttp: suppress warnings for optional platform-specific TLS providers

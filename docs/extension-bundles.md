@@ -9,7 +9,7 @@ meta:
 
 # What contract must a NewsHub extension APK follow?
 
-This reference defines the protocol v4 APK, service, runtime, and network contracts. Use it while reviewing an extension or diagnosing admission failures.
+This reference defines the protocol v5 APK, service, runtime, and network contracts. Use it while reviewing an extension or diagnosing admission failures.
 
 ## APK contents and Android components
 
@@ -22,7 +22,7 @@ An extension APK must meet these rules:
 - Declare one service for each `Source`
 - Give every service a distinct private `android:process`
 - Set `android:exported="true"` and `android:isolatedProcess="true"`
-- Require `tw.kevinzhang.newshub.permission.BIND_EXTENSION`
+- Require `com.twkevinzhang.newshub.permission.BIND_EXTENSION`
 - Omit `android:externalService` or set it to `false`
 
 ## Source service manifest contract
@@ -34,12 +34,12 @@ Each service declares the fixed discovery action and five metadata values.
     android:name=".ExampleExtensionService"
     android:exported="true"
     android:isolatedProcess="true"
-    android:permission="tw.kevinzhang.newshub.permission.BIND_EXTENSION"
+    android:permission="com.twkevinzhang.newshub.permission.BIND_EXTENSION"
     android:process=":example_source">
     <intent-filter>
-        <action android:name="tw.kevinzhang.newshub.extension.SERVICE" />
+        <action android:name="com.twkevinzhang.newshub.extension.SERVICE" />
     </intent-filter>
-    <meta-data android:name="newshub.extension.protocol" android:value="3" />
+    <meta-data android:name="newshub.extension.protocol" android:value="5" />
     <meta-data android:name="newshub.extension.source_id" android:value="com.example.news" />
     <meta-data android:name="newshub.extension.source_name" android:value="Example News" />
     <meta-data android:name="newshub.extension.source_lang" android:value="en" />

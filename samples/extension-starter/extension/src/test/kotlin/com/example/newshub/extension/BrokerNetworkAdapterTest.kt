@@ -3,9 +3,9 @@ package com.example.newshub.extension
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import tw.kevinzhang.extension_api.SourceNetwork
-import tw.kevinzhang.extension_api.SourceNetworkRequest
-import tw.kevinzhang.extension_api.SourceNetworkResponse
+import com.twkevinzhang.extension_api.SourceNetwork
+import com.twkevinzhang.extension_api.SourceNetworkRequest
+import com.twkevinzhang.extension_api.SourceNetworkResponse
 
 class BrokerNetworkAdapterTest {
     @Test

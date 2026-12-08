@@ -2,8 +2,8 @@ package com.example.newshub.extension
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import tw.kevinzhang.extension_api.model.Board
-import tw.kevinzhang.extension_api.model.Paragraph
+import com.twkevinzhang.extension_api.model.Board
+import com.twkevinzhang.extension_api.model.Paragraph
 
 class ExampleParserTest {
     private val parser = ExampleParser()
