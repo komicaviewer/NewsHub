@@ -1,16 +1,16 @@
 package com.example.newshub.extension
 
-import tw.kevinzhang.extension_api.ImageQuality
-import tw.kevinzhang.extension_api.SessionAwareSource
-import tw.kevinzhang.extension_api.SourceRuntime
-import tw.kevinzhang.extension_api.model.Board
-import tw.kevinzhang.extension_api.model.BoardCatalogCoverage
-import tw.kevinzhang.extension_api.model.BoardCatalogInfo
-import tw.kevinzhang.extension_api.model.BoardCatalogMode
-import tw.kevinzhang.extension_api.model.BoardPage
-import tw.kevinzhang.extension_api.model.BoardPageRequest
-import tw.kevinzhang.extension_api.model.Thread
-import tw.kevinzhang.extension_api.model.ThreadSummary
+import com.twkevinzhang.extension_api.ImageQuality
+import com.twkevinzhang.extension_api.SessionAwareSource
+import com.twkevinzhang.extension_api.SourceRuntime
+import com.twkevinzhang.extension_api.model.Board
+import com.twkevinzhang.extension_api.model.BoardCatalogCoverage
+import com.twkevinzhang.extension_api.model.BoardCatalogInfo
+import com.twkevinzhang.extension_api.model.BoardCatalogMode
+import com.twkevinzhang.extension_api.model.BoardPage
+import com.twkevinzhang.extension_api.model.BoardPageRequest
+import com.twkevinzhang.extension_api.model.Thread
+import com.twkevinzhang.extension_api.model.ThreadSummary
 
 class ExampleSource internal constructor(
     private val parser: ExampleParser = ExampleParser(),

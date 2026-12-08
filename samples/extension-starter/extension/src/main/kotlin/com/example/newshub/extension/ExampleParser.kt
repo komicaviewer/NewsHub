@@ -1,11 +1,11 @@
 package com.example.newshub.extension
 
 import com.google.gson.Gson
-import tw.kevinzhang.extension_api.model.Board
-import tw.kevinzhang.extension_api.model.Paragraph
-import tw.kevinzhang.extension_api.model.Post
-import tw.kevinzhang.extension_api.model.Thread
-import tw.kevinzhang.extension_api.model.ThreadSummary
+import com.twkevinzhang.extension_api.model.Board
+import com.twkevinzhang.extension_api.model.Paragraph
+import com.twkevinzhang.extension_api.model.Post
+import com.twkevinzhang.extension_api.model.Thread
+import com.twkevinzhang.extension_api.model.ThreadSummary
 
 internal class ExampleParser(private val gson: Gson = Gson()) {
     fun boards(bytes: ByteArray): List<Board> = gson.fromJson(bytes.toString(Charsets.UTF_8), BoardEnvelope::class.java)
