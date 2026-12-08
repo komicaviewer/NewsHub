@@ -142,4 +142,4 @@ graph TD
 - [查閱 extension bundle contract](docs/extension-bundles.md)
 - [排解 extension 與 repository 問題](docs/extension-troubleshooting.md)
 
-可直接複製的專案位於 [`samples/extension-starter`](samples/extension-starter)。APK 內 JSON registry 為不支援的舊格式。
+可直接複製的專案位於 [`samples/extension-starter`](samples/extension-starter)。

@@ -25,8 +25,6 @@ An extension APK must meet these rules:
 - Require `tw.kevinzhang.newshub.permission.BIND_EXTENSION`
 - Omit `android:externalService` or set it to `false`
 
-The old application marker, class-name metadata, JSON registry asset, `QUERY_ALL_PACKAGES`, and in-process class loading are forbidden.
-
 ## Source service manifest contract
 
 Each service declares the fixed discovery action and five metadata values.
@@ -103,7 +101,3 @@ icon/<iconName>
 ```
 
 `repo.json` holds `name`, `description`, `iconUrl`, and `website`. `index.min.json` is an array of `{pkg, name, versionCode, versionName, lang, apkName, iconName, sources: [{id, name, lang, baseUrl}]}`. A private GitHub repository uses the same layout, read through the GitHub Contents API.
-
-# 看板目錄協議相容擴充
-
-board page IPC operation 編號不變，新增 `BoardPageRequest.refresh`、`contextEpoch` 及 `BoardPage.catalogInfo`。wire 解碼顯式處理缺省、null、未知 enum 與頁面大小驗證；舊來源回傳沒有 catalogInfo 時，Host 保持未知狀態，不宣稱刷新或完整目錄已驗證。詳見 [第三方來源看板搜尋契約](third-party-extension.md)。

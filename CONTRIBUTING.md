@@ -78,7 +78,7 @@ entries with removed trust fields still decode). Interface: `getRepositoryDomain
 
 Every Source is one exported Service with `android:isolatedProcess="true"`, a
 unique private process, and the Host-defined signature bind permission. APKs
-declare no permissions. The old registry asset and application marker are forbidden.
+declare no permissions.
 See [`docs/extension-bundles.md`](docs/extension-bundles.md) for the complete
 manifest, broker, and marketplace contract.
 
