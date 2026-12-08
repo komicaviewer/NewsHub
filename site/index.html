@@ -3,6 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  if (location.hostname === 'newshub.twkevinzhang.com') {
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = 'https://www.googletagmanager.com/gtag/js?id=G-MXCH3DNVT5';
+    document.head.appendChild(s);
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { dataLayer.push(arguments); };
+    gtag('js', new Date());
+    gtag('config', 'G-MXCH3DNVT5');
+  }
+</script>
 <title>NewsHub — 所有討論板，一條時間軸</title>
 <meta name="description" content="Android 討論板閱讀器。PTT、Komica、巴哈姆特、伊莉、Mobile01、Hacker News 集中在同一條時間軸。">
 <meta name="theme-color" content="#1E2B4B">
