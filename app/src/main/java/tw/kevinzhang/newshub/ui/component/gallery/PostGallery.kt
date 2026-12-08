@@ -1,41 +1,38 @@
 package tw.kevinzhang.newshub.ui.component.gallery
 
 import android.text.format.DateUtils
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.AnchoredDraggableState
-import androidx.compose.foundation.gestures.DraggableAnchors
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.anchoredDraggable
-import androidx.compose.foundation.gestures.animateTo
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,10 +45,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,69 +55,69 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
+import me.saket.telephoto.zoomable.DoubleClickToZoomListener
+import me.saket.telephoto.zoomable.ZoomSpec
+import me.saket.telephoto.zoomable.ZoomableState
+import me.saket.telephoto.zoomable.coil.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.rememberZoomableImageState
+import me.saket.telephoto.zoomable.rememberZoomableState
 import tw.kevinzhang.extension_api.model.Paragraph
 import tw.kevinzhang.extension_api.model.Post
+import tw.kevinzhang.extension_api.model.plainText
 import tw.kevinzhang.newshub.ui.component.Small
 import tw.kevinzhang.newshub.ui.component.View
 import tw.kevinzhang.newshub.ui.component.animated
 import tw.kevinzhang.newshub.ui.component.mediaUrlOrNull
 
 private val MediaCanvas = Color(0xFF08070A)
-private const val GalleryLayoutAnimationMillis = 260
-private const val PanelVelocityThresholdDp = 125
-internal const val GalleryPanelScrollContentTag = "gallery_panel_content_scroll"
+private const val ChromeFadeMillis = 200
+private const val CollapsedCaptionLines = 3
+private const val ExpandedPanelMaxHeightFraction = 0.6f
+private const val DoubleTapZoomFactor = 2.5f
+private const val MaxZoomFactor = 5f
+internal const val GalleryCaptionTag = "gallery_caption"
+internal const val GalleryExpandedContentTag = "gallery_expanded_content"
 
-/** The panel takes layout space; it is deliberately not a modal bottom sheet. */
-internal enum class GalleryPanelState {
-    Immersive,
-    Expanded,
-}
-
-internal fun GalleryPanelState.onMediaTap(): GalleryPanelState = when (this) {
-    GalleryPanelState.Immersive -> GalleryPanelState.Expanded
-    GalleryPanelState.Expanded -> GalleryPanelState.Immersive
-}
-
-internal fun galleryPanelVisibleFraction(
-    offset: Float,
-    dragRange: Float,
-    fallbackState: GalleryPanelState,
-): Float {
-    if (!offset.isFinite() || !dragRange.isFinite() || dragRange <= 0f) {
-        return if (fallbackState == GalleryPanelState.Expanded) 1f else 0f
-    }
-    return (1f - offset / dragRange).coerceIn(0f, 1f)
-}
+/**
+ * Below Android 12 Haze cannot blur, so [HazeStyle.fallbackTint] carries the glass on its own and
+ * is more opaque than the tint used over a real blur.
+ */
+private val GlassStyle = HazeStyle(
+    backgroundColor = MediaCanvas,
+    tint = HazeTint(Color.Black.copy(alpha = 0.35f)),
+    blurRadius = 24.dp,
+    noiseFactor = 0f,
+    fallbackTint = HazeTint(Color.Black.copy(alpha = 0.72f)),
+)
 
 internal fun galleryMediaItems(paragraphs: List<Paragraph>): List<Paragraph> =
     paragraphs.filter { it is Paragraph.ImageInfo || it is Paragraph.VideoInfo }
@@ -131,7 +125,43 @@ internal fun galleryMediaItems(paragraphs: List<Paragraph>): List<Paragraph> =
 internal fun galleryInitialPage(startIndex: Int, itemCount: Int): Int =
     if (itemCount <= 0) 0 else startIndex.coerceIn(0, itemCount - 1)
 
-@OptIn(ExperimentalFoundationApi::class)
+/** Plain-text preview of a post's non-media paragraphs, for the collapsed caption. */
+internal fun galleryCaption(paragraphs: List<Paragraph>): String =
+    paragraphs.mapNotNull { paragraph ->
+        when (paragraph) {
+            is Paragraph.Text -> paragraph.content
+            is Paragraph.RichText -> paragraph.plainText()
+            is Paragraph.Quote -> "> ${paragraph.content}"
+            is Paragraph.ReplyTo -> ">>${paragraph.targetId}"
+            is Paragraph.Link -> paragraph.content
+            is Paragraph.ImageInfo, is Paragraph.VideoInfo -> null
+        }?.trim()?.takeIf(String::isNotEmpty)
+    }.joinToString(separator = "\n")
+
+internal data class GalleryChrome(val showTopBar: Boolean, val showBottomPanel: Boolean)
+
+/**
+ * A video player owns its own taps and draws its controls along the bottom edge, so on a video
+ * page the top bar stays reachable and the bottom panel stays out of the controls' way.
+ */
+internal fun galleryChrome(chromeVisible: Boolean, isVideoPage: Boolean): GalleryChrome =
+    GalleryChrome(
+        showTopBar = chromeVisible || isVideoPage,
+        showBottomPanel = chromeVisible && !isVideoPage,
+    )
+
+/** Zooms in around the tap from the fitted size; any zoom at all resets on the next double tap. */
+private object ZoomInOrReset : DoubleClickToZoomListener {
+    override suspend fun onDoubleClick(state: ZoomableState, centroid: Offset) {
+        val zoomFraction = state.zoomFraction ?: return
+        if (zoomFraction > 0.01f) {
+            state.resetZoom()
+        } else {
+            state.zoomBy(zoomFactor = DoubleTapZoomFactor, centroid = centroid)
+        }
+    }
+}
+
 @Composable
 fun PostGallery(
     post: Post,
@@ -157,37 +187,16 @@ fun PostGallery(
     val pagerState = rememberPagerState(initialPage = initialPage) { mediaItems.size }
     val thumbnailState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
     val coroutineScope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val panelDragState = remember(density) {
-        AnchoredDraggableState(
-            initialValue = GalleryPanelState.Expanded,
-            positionalThreshold = { distance -> distance * 0.5f },
-            velocityThreshold = { with(density) { PanelVelocityThresholdDp.dp.toPx() } },
-            snapAnimationSpec = tween(GalleryLayoutAnimationMillis),
-            decayAnimationSpec = exponentialDecay(),
-        )
-    }
-    var isZoomed by remember { mutableStateOf(false) }
+    val hazeState = remember { HazeState() }
+    var chromeVisible by rememberSaveable { mutableStateOf(true) }
+    var captionExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(pagerState.currentPage) {
-        isZoomed = false
         if (mediaItems.size > 1) thumbnailState.animateScrollToItem(pagerState.currentPage)
     }
 
     Dialog(
-        onDismissRequest = {
-            val isFullyImmersive =
-                panelDragState.settledValue == GalleryPanelState.Immersive &&
-                    panelDragState.targetValue == GalleryPanelState.Immersive &&
-                    !panelDragState.isAnimationRunning
-            if (!isFullyImmersive) {
-                coroutineScope.launch {
-                    panelDragState.animateTo(GalleryPanelState.Immersive)
-                }
-            } else {
-                onDismissRequest()
-            }
-        },
+        onDismissRequest = onDismissRequest,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
@@ -198,241 +207,84 @@ fun PostGallery(
                 .fillMaxSize()
                 .background(MediaCanvas),
         ) {
-            val useTwoPanes = maxWidth >= 600.dp || maxWidth > maxHeight
-            val portraitExpandedPanelHeight = maxHeight * 0.40f
-            val wideExpandedPanelWidth = minOf(420.dp, maxOf(300.dp, maxWidth * 0.40f))
-            val panelDragRange = with(density) {
-                if (useTwoPanes) {
-                    wideExpandedPanelWidth.toPx()
-                } else {
-                    portraitExpandedPanelHeight.toPx()
-                }
-            }
-            SideEffect {
-                panelDragState.updateAnchors(
-                    DraggableAnchors {
-                        GalleryPanelState.Expanded at 0f
-                        GalleryPanelState.Immersive at panelDragRange
-                    },
-                )
-            }
-            val panelVisibleFraction = galleryPanelVisibleFraction(
-                offset = panelDragState.offset,
-                dragRange = panelDragRange,
-                fallbackState = panelDragState.currentValue,
+            val expandedPanelMaxHeight = maxHeight * ExpandedPanelMaxHeightFraction
+            val chrome = galleryChrome(
+                chromeVisible = chromeVisible,
+                isVideoPage = mediaItems[pagerState.currentPage] is Paragraph.VideoInfo,
             )
-            val panelVisualState = if (panelVisibleFraction > 0.5f) {
-                GalleryPanelState.Expanded
-            } else {
-                GalleryPanelState.Immersive
-            }
-            val currentItemIsVideo = mediaItems[pagerState.currentPage] is Paragraph.VideoInfo
-            val portraitPanelHeight = portraitExpandedPanelHeight * panelVisibleFraction
-            val widePanelWidth = wideExpandedPanelWidth * panelVisibleFraction
-            val togglePanel: () -> Unit = {
-                val target = panelVisualState.onMediaTap()
-                coroutineScope.launch { panelDragState.animateTo(target) }
-            }
 
-            val videoTopControlsFraction by animateFloatAsState(
-                targetValue = if (currentItemIsVideo) 1f else 0f,
-                animationSpec = tween(GalleryLayoutAnimationMillis),
-                label = "galleryVideoTopControls",
+            GalleryMediaPager(
+                mediaItems = mediaItems,
+                pagerState = pagerState,
+                onMediaTap = { chromeVisible = !chromeVisible },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(hazeState),
             )
-            val topControlsFraction = maxOf(panelVisibleFraction, videoTopControlsFraction)
-            val topControls: @Composable () -> Unit = {
-                GalleryTopControls(
+
+            AnimatedVisibility(
+                visible = chrome.showTopBar,
+                enter = fadeIn(tween(ChromeFadeMillis)),
+                exit = fadeOut(tween(ChromeFadeMillis)),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                GalleryTopBar(
                     currentPage = pagerState.currentPage,
                     pageCount = mediaItems.size,
-                    panelState = panelVisualState,
                     isSaved = isSaved,
                     isSaving = isSaving,
-                    onTogglePanel = togglePanel,
                     onToggleSave = onToggleSave,
                     onDismissRequest = onDismissRequest,
+                    modifier = Modifier.hazeEffect(hazeState, GlassStyle),
                 )
             }
-            val mediaPager: @Composable (Modifier) -> Unit = { modifier ->
-                GalleryMediaPager(
-                    mediaItems = mediaItems,
-                    pagerState = pagerState,
-                    isZoomed = isZoomed,
-                    onZoomedChange = { isZoomed = it },
-                    onMediaTap = togglePanel,
-                    modifier = modifier,
-                )
-            }
-            val thumbnailRail: @Composable () -> Unit = {
-                if (mediaItems.size > 1) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(78.dp * panelVisibleFraction)
-                            .clipToBounds(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        GalleryThumbnailRail(
-                            mediaItems = mediaItems,
-                            currentPage = pagerState.currentPage,
-                            thumbnailState = thumbnailState,
-                            onThumbnailClick = { page ->
-                                coroutineScope.launch { pagerState.animateScrollToPage(page) }
-                            },
-                            modifier = Modifier.padding(vertical = 12.dp),
-                        )
-                    }
-                }
-            }
 
-            if (useTwoPanes) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    GalleryTopOverlayLayout(
-                        visibility = topControlsFraction,
-                        topControls = topControls,
-                        modifier = Modifier.weight(1f),
-                    ) { topInset ->
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Spacer(modifier = Modifier.height(topInset))
-                            mediaPager(Modifier.weight(1f))
-                            thumbnailRail()
-                        }
-                    }
-                    GallerySupportingPanel(
-                        dragState = panelDragState,
-                        dragEnabled = false,
-                        panelVisibleFraction = panelVisibleFraction,
-                        post = post,
-                        nonMediaParagraphs = nonMediaParagraphs,
-                        onDismissRequest = onDismissRequest,
-                        onReplyToClick = onReplyToClick,
-                        onShowReplies = onShowReplies,
-                        shape = RoundedCornerShape(
-                            topStart = 28.dp,
-                            bottomStart = 28.dp,
-                        ),
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(widePanelWidth)
-                            .clipToBounds(),
-                    )
-                }
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    GalleryTopOverlayLayout(
-                        visibility = topControlsFraction,
-                        topControls = topControls,
-                        modifier = Modifier.weight(1f),
-                    ) { topInset ->
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Spacer(modifier = Modifier.height(topInset))
-                            mediaPager(Modifier.weight(1f))
-                            thumbnailRail()
-                        }
-                    }
-                    GallerySupportingPanel(
-                        dragState = panelDragState,
-                        dragEnabled = true,
-                        panelVisibleFraction = panelVisibleFraction,
-                        post = post,
-                        nonMediaParagraphs = nonMediaParagraphs,
-                        onDismissRequest = onDismissRequest,
-                        onReplyToClick = onReplyToClick,
-                        onShowReplies = onShowReplies,
-                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(portraitPanelHeight)
-                            .clipToBounds(),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Same approach as the timeline's overlay bars: the top controls stay composed and measured,
- * slide out with [visibility], and the media below only receives the visible share of their
- * height, so layout follows the panel fraction instead of a separate size animation.
- */
-@Composable
-private fun GalleryTopOverlayLayout(
-    visibility: Float,
-    topControls: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable (topInset: Dp) -> Unit,
-) {
-    SubcomposeLayout(modifier = modifier) { constraints ->
-        val controlsPlaceables = subcompose(GalleryOverlaySlot.TopControls) {
-            Box(
-                modifier = Modifier
-                    .graphicsLayer {
-                        translationY = -size.height * (1f - visibility)
-                        alpha = visibility
-                    }
-                    .then(if (visibility == 0f) Modifier.clearAndSetSemantics {} else Modifier),
+            AnimatedVisibility(
+                visible = chrome.showBottomPanel,
+                enter = fadeIn(tween(ChromeFadeMillis)),
+                exit = fadeOut(tween(ChromeFadeMillis)),
+                modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                topControls()
+                GalleryBottomPanel(
+                    post = post,
+                    mediaItems = mediaItems,
+                    nonMediaParagraphs = nonMediaParagraphs,
+                    currentPage = pagerState.currentPage,
+                    thumbnailState = thumbnailState,
+                    captionExpanded = captionExpanded,
+                    onCaptionExpandedChange = { captionExpanded = it },
+                    expandedMaxHeight = expandedPanelMaxHeight,
+                    onThumbnailClick = { page ->
+                        coroutineScope.launch { pagerState.animateScrollToPage(page) }
+                    },
+                    onDismissRequest = onDismissRequest,
+                    onReplyToClick = onReplyToClick,
+                    onShowReplies = onShowReplies,
+                    modifier = Modifier.hazeEffect(hazeState, GlassStyle),
+                )
             }
-        }.map { it.measure(constraints.copy(minHeight = 0)) }
-        val controlsHeight = controlsPlaceables.maxOfOrNull { it.height } ?: 0
-
-        val contentPlaceables = subcompose(GalleryOverlaySlot.Content) {
-            content((controlsHeight * visibility).toDp())
-        }.map { it.measure(constraints) }
-
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            contentPlaceables.forEach { it.place(0, 0) }
-            controlsPlaceables.forEach { it.place(0, 0) }
         }
     }
 }
 
-private enum class GalleryOverlaySlot { TopControls, Content }
-
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GalleryMediaPager(
     mediaItems: List<Paragraph>,
-    pagerState: androidx.compose.foundation.pager.PagerState,
-    isZoomed: Boolean,
-    onZoomedChange: (Boolean) -> Unit,
+    pagerState: PagerState,
     onMediaTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     HorizontalPager(
         state = pagerState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier,
     ) { page ->
         when (val item = mediaItems[page]) {
-            is Paragraph.ImageInfo -> {
-                var loaded by remember(item.raw) { mutableStateOf(false) }
-                val interactionSource = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            onClick = { if (!isZoomed) onMediaTap() },
-                        ),
-                ) {
-                    ZoomableBox(
-                        loaded = loaded,
-                        onZoomedChange = onZoomedChange,
-                    ) {
-                        val context = LocalContext.current
-                        val model = mediaUrlOrNull(item.raw)
-                        AsyncImage(
-                            model = remember(model) {
-                                model?.let { ImageRequest.Builder(context).data(it).animated(it).build() }
-                            },
-                            contentDescription = "媒體 ${page + 1}，共 ${mediaItems.size} 個",
-                            onSuccess = { loaded = true },
-                        )
-                    }
-                }
-            }
+            is Paragraph.ImageInfo -> GalleryImage(
+                item = item,
+                contentDescription = "媒體 ${page + 1}，共 ${mediaItems.size} 個",
+                isSettledPage = pagerState.settledPage == page,
+                onTap = onMediaTap,
+            )
 
             is Paragraph.VideoInfo -> item.youTubeVideoId?.let { videoId ->
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -449,81 +301,93 @@ private fun GalleryMediaPager(
 }
 
 @Composable
-private fun GalleryTopControls(
+private fun GalleryImage(
+    item: Paragraph.ImageInfo,
+    contentDescription: String,
+    isSettledPage: Boolean,
+    onTap: () -> Unit,
+) {
+    val context = LocalContext.current
+    val model = mediaUrlOrNull(item.raw)
+    val request = remember(model) {
+        model?.let { ImageRequest.Builder(context).data(it).animated(it).build() }
+    }
+    val zoomableState = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = MaxZoomFactor))
+    val imageState = rememberZoomableImageState(zoomableState)
+
+    // A page swiped away keeps its saved zoom; coming back should show the whole image again.
+    LaunchedEffect(isSettledPage) {
+        if (!isSettledPage) zoomableState.resetZoom(animationSpec = snap())
+    }
+
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        ZoomableAsyncImage(
+            model = request,
+            contentDescription = contentDescription,
+            modifier = Modifier.fillMaxSize(),
+            state = imageState,
+            // Inside: large images shrink to fit the screen, small ones keep their own size.
+            contentScale = ContentScale.Inside,
+            onClick = { onTap() },
+            onDoubleClick = ZoomInOrReset,
+        )
+        if (request != null && !imageState.isImageDisplayed) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(32.dp),
+                color = Color.White.copy(alpha = 0.7f),
+                strokeWidth = 2.dp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GalleryTopBar(
     currentPage: Int,
     pageCount: Int,
-    panelState: GalleryPanelState,
     isSaved: Boolean,
     isSaving: Boolean,
-    onTogglePanel: () -> Unit,
     onToggleSave: (() -> Unit)?,
     onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
     ) {
-        GalleryIconButton(onClick = onDismissRequest, modifier = Modifier.align(Alignment.TopStart)) {
+        IconButton(onClick = onDismissRequest, modifier = Modifier.align(Alignment.CenterStart)) {
             Icon(Icons.Default.Close, contentDescription = "關閉媒體檢視器", tint = Color.White)
         }
 
         if (pageCount > 1) {
-            Surface(
-                modifier = Modifier.align(Alignment.TopCenter),
-                shape = RoundedCornerShape(20.dp),
-                color = Color.Black.copy(alpha = 0.62f),
-                contentColor = Color.White,
-            ) {
-                Text(
-                    text = "${currentPage + 1} / $pageCount",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
+            Text(
+                text = "${currentPage + 1} / $pageCount",
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center),
+            )
         }
 
-        Row(
-            modifier = Modifier.align(Alignment.TopEnd),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            GalleryIconButton(
-                onClick = onTogglePanel,
+        onToggleSave?.let { toggleSave ->
+            IconButton(
+                onClick = toggleSave,
+                enabled = !isSaving,
+                modifier = Modifier.align(Alignment.CenterEnd),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = if (panelState == GalleryPanelState.Immersive) {
-                        "顯示貼文資訊"
-                    } else {
-                        "隱藏貼文資訊"
-                    },
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-
-            onToggleSave?.let { toggleSave ->
-                GalleryIconButton(
-                    onClick = toggleSave,
-                    enabled = !isSaving,
-                ) {
-                    if (isSaving) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (isSaved) {
-                                Icons.Filled.Bookmark
-                            } else {
-                                Icons.Outlined.BookmarkBorder
-                            },
-                            contentDescription = if (isSaved) "取消收藏討論串" else "收藏討論串",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (isSaved) "取消收藏討論串" else "收藏討論串",
+                        tint = Color.White,
+                    )
                 }
             }
         }
@@ -531,134 +395,89 @@ private fun GalleryTopControls(
 }
 
 @Composable
-private fun GalleryIconButton(
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Surface(
-        modifier = modifier.size(48.dp),
-        shape = CircleShape,
-        color = Color.Black.copy(alpha = 0.62f),
-        contentColor = Color.White,
-    ) {
-        IconButton(onClick = onClick, enabled = enabled, content = content)
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun GallerySupportingPanel(
-    dragState: AnchoredDraggableState<GalleryPanelState>,
-    dragEnabled: Boolean,
-    panelVisibleFraction: Float,
+private fun GalleryBottomPanel(
     post: Post,
+    mediaItems: List<Paragraph>,
     nonMediaParagraphs: List<Paragraph>,
+    currentPage: Int,
+    thumbnailState: LazyListState,
+    captionExpanded: Boolean,
+    onCaptionExpandedChange: (Boolean) -> Unit,
+    expandedMaxHeight: androidx.compose.ui.unit.Dp,
+    onThumbnailClick: (Int) -> Unit,
     onDismissRequest: () -> Unit,
     onReplyToClick: ((String) -> Unit)?,
     onShowReplies: (() -> Unit)?,
-    shape: RoundedCornerShape,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier,
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding(),
-        ) {
-            GalleryPanelHandle(
-                dragState = dragState,
-                dragEnabled = dragEnabled,
-                panelVisibleFraction = panelVisibleFraction,
-            )
-            GalleryExpandedContent(
-                post = post,
-                nonMediaParagraphs = nonMediaParagraphs,
-                onDismissRequest = onDismissRequest,
-                onReplyToClick = onReplyToClick,
-                onShowReplies = onShowReplies,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
+    val caption = remember(nonMediaParagraphs) { galleryCaption(nonMediaParagraphs) }
 
-@Composable
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
-private fun GalleryPanelHandle(
-    dragState: AnchoredDraggableState<GalleryPanelState>,
-    dragEnabled: Boolean,
-    panelVisibleFraction: Float,
-) {
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .anchoredDraggable(
-                state = dragState,
-                orientation = Orientation.Vertical,
-                enabled = dragEnabled,
-            )
-            .semantics {
-                contentDescription = "上下拖曳貼文資訊"
-                stateDescription = when {
-                    panelVisibleFraction <= 0f -> "已隱藏"
-                    panelVisibleFraction >= 1f -> "已展開"
-                    else -> "拖曳中"
-                }
-            },
-        contentAlignment = Alignment.Center,
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        BottomSheetDefaults.DragHandle()
-    }
-}
-
-@Composable
-private fun GalleryExpandedContent(
-    post: Post,
-    nonMediaParagraphs: List<Paragraph>,
-    onDismissRequest: () -> Unit,
-    onReplyToClick: ((String) -> Unit)?,
-    onShowReplies: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val scrollState = rememberScrollState()
-
-    Column(
-        modifier = modifier.padding(horizontal = 20.dp),
-    ) {
-        PostHeader(post = post)
         Column(
             modifier = Modifier
-                .weight(1f)
+                .widthIn(max = 640.dp)
                 .fillMaxWidth()
-                .testTag(GalleryPanelScrollContentTag)
-                .verticalScroll(scrollState)
-                .padding(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .navigationBarsPadding()
+                .padding(top = 12.dp, bottom = 8.dp)
+                .animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            nonMediaParagraphs.forEach { paragraph ->
-                when (paragraph) {
-                    is Paragraph.Text -> paragraph.View()
-                    is Paragraph.RichText -> paragraph.View()
-                    is Paragraph.Quote -> paragraph.Small()
-                    is Paragraph.ReplyTo -> paragraph.Small(onReplyToClick)
-                    is Paragraph.Link -> paragraph.View()
-                    is Paragraph.ImageInfo, is Paragraph.VideoInfo -> Unit
+            if (mediaItems.size > 1) {
+                GalleryThumbnailRail(
+                    mediaItems = mediaItems,
+                    currentPage = currentPage,
+                    thumbnailState = thumbnailState,
+                    onThumbnailClick = onThumbnailClick,
+                )
+            }
+            PostHeader(post = post, modifier = Modifier.padding(horizontal = 20.dp))
+            if (caption.isNotEmpty()) {
+                if (captionExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = expandedMaxHeight)
+                            .testTag(GalleryExpandedContentTag)
+                            .clickable { onCaptionExpandedChange(false) }
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        nonMediaParagraphs.forEach { paragraph ->
+                            when (paragraph) {
+                                is Paragraph.Text -> paragraph.View()
+                                is Paragraph.RichText -> paragraph.View()
+                                is Paragraph.Quote -> paragraph.Small()
+                                is Paragraph.ReplyTo -> paragraph.Small(onReplyToClick)
+                                is Paragraph.Link -> paragraph.View()
+                                is Paragraph.ImageInfo, is Paragraph.VideoInfo -> Unit
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = caption,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                        maxLines = CollapsedCaptionLines,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(GalleryCaptionTag)
+                            .clickable { onCaptionExpandedChange(true) }
+                            .padding(horizontal = 20.dp),
+                    )
                 }
             }
+            GalleryPanelActions(
+                onDismissRequest = onDismissRequest,
+                onShowReplies = onShowReplies,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
         }
-        GalleryPanelActions(
-            onDismissRequest = onDismissRequest,
-            onShowReplies = onShowReplies,
-            modifier = Modifier.padding(bottom = 12.dp),
-        )
     }
 }
 
@@ -727,7 +546,7 @@ private fun GalleryThumbnailRail(
                 border = BorderStroke(
                     width = if (isSelected) 2.dp else 1.dp,
                     color = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant,
+                    else Color.White.copy(alpha = 0.24f),
                 ),
             ) {
                 when (item) {
@@ -783,14 +602,14 @@ private fun PostHeader(post: Post, modifier: Modifier = Modifier) {
             Text(
                 text = post.author?.takeIf(String::isNotBlank) ?: "未知作者",
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = postMetadata(post),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color.White.copy(alpha = 0.7f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
