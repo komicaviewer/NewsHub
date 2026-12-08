@@ -4,6 +4,9 @@ import tw.kevinzhang.extension_api.ImageQuality
 import tw.kevinzhang.extension_api.SessionAwareSource
 import tw.kevinzhang.extension_api.SourceRuntime
 import tw.kevinzhang.extension_api.model.Board
+import tw.kevinzhang.extension_api.model.BoardCatalogCoverage
+import tw.kevinzhang.extension_api.model.BoardCatalogInfo
+import tw.kevinzhang.extension_api.model.BoardCatalogMode
 import tw.kevinzhang.extension_api.model.BoardPage
 import tw.kevinzhang.extension_api.model.BoardPageRequest
 import tw.kevinzhang.extension_api.model.Thread
@@ -26,12 +29,27 @@ class ExampleSource internal constructor(
         api = ExampleApi(BrokerNetworkAdapter(runtime.network))
     }
 
+    /**
+     * Empty text lists the site's popular boards; other text searches the whole catalog.
+     * The page token is opaque to the Host, so it also records the query it belongs to.
+     */
     override suspend fun getBoardPage(request: BoardPageRequest): BoardPage {
-        require(request.pageToken == null) { "Example News has one board page" }
-        val boards = parser.boards(requireApi().boards())
-            .filter { request.query.text.isBlank() || it.name.contains(request.query.text, ignoreCase = true) }
-            .take(request.pageSize)
-        return BoardPage(boards)
+        require(request.query.categoryId == null) { "Example News has no board categories" }
+        val text = request.query.text.trim()
+        val offset = request.pageToken?.let { decodeBoardPageToken(it, text) } ?: 0
+        val matches = parser.boards(requireApi().boards())
+            .filter { text.isEmpty() || it.name.contains(text, ignoreCase = true) }
+        val boards = matches.drop(offset).take(request.pageSize)
+        val nextOffset = offset + boards.size
+        return BoardPage(
+            boards = boards,
+            nextPageToken = encodeBoardPageToken(nextOffset, text).takeIf { nextOffset < matches.size },
+            catalogInfo = BoardCatalogInfo(
+                mode = BoardCatalogMode.CATALOG,
+                coverage = BoardCatalogCoverage.AVAILABLE,
+                contextEpoch = request.contextEpoch,
+            ),
+        )
     }
 
     override suspend fun getThreadSummaries(board: Board, page: Int): List<ThreadSummary> {
@@ -46,6 +64,16 @@ class ExampleSource internal constructor(
         "https://www.example.com/thread/${summary.id}"
 
     private fun requireApi(): ExampleApi = checkNotNull(api) { "Host runtime is not attached" }
+
+    private fun encodeBoardPageToken(offset: Int, text: String) = "$offset:$text"
+
+    private fun decodeBoardPageToken(token: String, text: String): Int {
+        val offset = token.substringBefore(':').toIntOrNull()
+        require(offset != null && offset > 0 && token.substringAfter(':') == text) {
+            "Board page token does not belong to this query"
+        }
+        return offset
+    }
 }
 
 class ExampleApi(private val broker: BrokerNetworkAdapter) {
