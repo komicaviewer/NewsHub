@@ -21,7 +21,7 @@ GitHub OAuth 的 `repo` scope 包含寫入權限，無法只以此 scope 授予�
 
 重新登入後會逐一確認登入來源的讀取資格；成功者恢復更新，無權或暫時無法確認者維持待確認。使用者手動停用的來源不會自動恢復。
 
-App 不會在登出時撤銷 GitHub 網站上的整個 OAuth 授權。需要全面撤銷時使用 [GitHub 授權管理](https://github.com/settings/applications)。目前 token 到期後要求重新登入，不保存 refresh token；不在 APK 保存 client secret。
+App 不會在登出時撤銷 GitHub 網站上的整個 OAuth 授權。需要全面撤銷時使用 [GitHub 授權管理](https://github.com/settings/applications)。access token 約 8 小時到期，App 於到期前 5 分鐘內以 refresh token 自動換新（Device Flow 的 token 換新不需 client secret；APK 不保存 client secret）。refresh token 單次有效，換新後立即改存新的一組；GitHub 明確拒絕（`bad_refresh_token`、401）或 refresh token 本身到期才要求重新登入，網路失敗不登出。
 
 ## 維護設定
 

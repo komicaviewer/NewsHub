@@ -27,7 +27,7 @@ object GitHubRepositoryModule {
     @Provides @Singleton fun monitor(@ApplicationScope scope: CoroutineScope, session: GitHubAccountSession,
         repo: RepoRepository, marketplace: MarketplaceRepository, catalog: GitHubRepositoryCatalog,
         statuses: RepositoryAccessStatusStore) = GitHubRepositoryAccessMonitor(scope, session.state,
-        repo.getRepositoryDomains(), session::currentCredential, { domain, token ->
+        repo.getRepositoryDomains(), session::credential, { domain, token ->
             val identity = catalog.getAccount(token)
             check(identity.id == session.state.value.account?.id)
             marketplace.validateRepository(domain, token)

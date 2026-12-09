@@ -12,7 +12,7 @@ import javax.inject.Inject
 class GitHubRepositoryPickerViewModel @Inject constructor(
     val session: GitHubAccountSession, catalog: GitHubRepositoryCatalog,
 ) : ViewModel() {
-    private val directory = GitHubRepositorySearch(viewModelScope, session.state, session::currentCredential, catalog::listRepositories)
+    private val directory = GitHubRepositorySearch(viewModelScope, session.state, session::credential, catalog::listRepositories)
     val search = directory.state
     private var loginJob: Job? = null
     fun login() { loginJob?.cancel(); loginJob = viewModelScope.launch { session.login() } }

@@ -9,7 +9,7 @@ data class GitHubSearchState(val query: String = "", val results: List<GitHubRep
 
 /** A single, cancellable paged directory per logged-in session. */
 class GitHubRepositorySearch(private val scope: CoroutineScope, session: StateFlow<GitHubSessionState>,
-    private val credential: () -> RepositoryAccessCredential?,
+    private val credential: suspend () -> RepositoryAccessCredential?,
     private val fetch: suspend (RepositoryAccessCredential, Int) -> GitHubRepoPage) {
     private val _state = MutableStateFlow(GitHubSearchState())
     val state = _state.asStateFlow()
@@ -35,11 +35,11 @@ class GitHubRepositorySearch(private val scope: CoroutineScope, session: StateFl
     }
     fun loadMore() {
         if (job?.isActive == true || nextPage == null) return
-        val token = credential() ?: return
         val stamp = generation
         job = scope.launch {
             _state.value = _state.value.copy(loading = true, error = null)
             try {
+                val token = credential() ?: return@launch
                 do {
                     val page = nextPage ?: break
                     val result = fetch(token, page)

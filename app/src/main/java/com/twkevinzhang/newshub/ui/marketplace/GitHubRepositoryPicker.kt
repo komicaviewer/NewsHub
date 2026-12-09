@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.twkevinzhang.marketplace.RepositoryAccessCredential
+import kotlinx.coroutines.launch
 import com.twkevinzhang.newshub.github.GitHubRepo
 
 @Composable
@@ -32,6 +33,7 @@ internal fun GitHubRepositoryPicker(onSelect: (GitHubRepo, RepositoryAccessCrede
     val uriHandler = LocalUriHandler.current
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val loginScroll = rememberScrollState()
     var menuOpen by remember { mutableStateOf(false) }
     LaunchedEffect(session.account) { onSessionChanged(); if (session.account != null) viewModel.loadMore() }
@@ -80,7 +82,7 @@ internal fun GitHubRepositoryPicker(onSelect: (GitHubRepo, RepositoryAccessCrede
             LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f)) {
                 items(search.results, key = { it.fullName }) { repo ->
                     Column(Modifier.fillMaxWidth().clickable(enabled = selectionEnabled) {
-                        viewModel.session.currentCredential()?.let { onSelect(repo, it) }
+                        scope.launch { viewModel.session.credential()?.let { onSelect(repo, it) } }
                     }.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(repo.fullName, style = MaterialTheme.typography.titleSmall)
                         Text(if (repo.private) "私人儲存庫" else "公開儲存庫",
