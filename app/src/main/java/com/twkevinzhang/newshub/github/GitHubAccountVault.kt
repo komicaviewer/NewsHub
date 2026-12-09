@@ -11,7 +11,8 @@ import com.twkevinzhang.marketplace.RepositoryAccessCredential
 import com.twkevinzhang.newshub.security.EncryptedJsonStore
 
 data class GitHubAccount(val id: Long, val login: String)
-class GitHubStoredAccount(val account: GitHubAccount, val credential: RepositoryAccessCredential, val expiresAt: Long?)
+class GitHubStoredAccount(val account: GitHubAccount, val credential: RepositoryAccessCredential, val expiresAt: Long?,
+    val refreshToken: RepositoryAccessCredential? = null, val refreshExpiresAt: Long? = null)
 interface GitHubAccountStorage {
     fun read(): GitHubStoredAccount?
     fun write(account: GitHubStoredAccount)
@@ -39,7 +40,8 @@ class GitHubAccountVault(context: Context) : GitHubAccountStorage {
                 return store.read()?.let { value ->
                     val json = JsonParser.parseString(value).asJsonObject
                     GitHubStoredAccount(GitHubAccount(json.get("id").asLong, json.get("login").asString),
-                        RepositoryAccessCredential.githubToken(json.get("token").asString), json.get("expiresAt")?.asLong)
+                        RepositoryAccessCredential.githubToken(json.get("token").asString), json.get("expiresAt")?.asLong,
+                        json.get("refreshToken")?.asString?.let(RepositoryAccessCredential::githubToken), json.get("refreshExpiresAt")?.asLong)
                 }
             } catch (e: Exception) {
                 if (isPermanentVaultFailure(e)) {
@@ -65,6 +67,8 @@ class GitHubAccountVault(context: Context) : GitHubAccountStorage {
             addProperty("id", account.account.id); addProperty("login", account.account.login)
             account.credential.withSecret { addProperty("token", it) }
             account.expiresAt?.let { addProperty("expiresAt", it) }
+            account.refreshToken?.withSecret { addProperty("refreshToken", it) }
+            account.refreshExpiresAt?.let { addProperty("refreshExpiresAt", it) }
         }
         store.write(json.toString())
     }

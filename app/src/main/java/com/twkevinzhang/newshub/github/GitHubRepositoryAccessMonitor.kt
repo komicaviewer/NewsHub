@@ -7,7 +7,7 @@ import com.twkevinzhang.newshub.repo.RepositoryAccessStatusStore
 
 /** Access health is distinct from the user-controlled state; never resumes a user-suspended source. */
 class GitHubRepositoryAccessMonitor(scope: CoroutineScope, session: StateFlow<GitHubSessionState>,
-    domains: Flow<List<RepositoryDomain>>, credential: () -> RepositoryAccessCredential?,
+    domains: Flow<List<RepositoryDomain>>, credential: suspend () -> RepositoryAccessCredential?,
     verify: suspend (RepositoryDomain, RepositoryAccessCredential) -> Unit,
     statuses: RepositoryAccessStatusStore) {
     init {
