@@ -77,7 +77,7 @@ fun AiSettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Field("服務網址", viewModel.url, viewModel::onUrlChange, keyboardType = KeyboardType.Uri)
+            Field("服務網址", viewModel.url, viewModel::onUrlChange)
             Field("API Token", viewModel.token, viewModel::onTokenChange, secret = true)
             ModelField(viewModel.model, viewModel.models, viewModel::onModelChange)
             Field("CF-Access-Client-Id", viewModel.cfClientId, viewModel::onCfClientIdChange)
