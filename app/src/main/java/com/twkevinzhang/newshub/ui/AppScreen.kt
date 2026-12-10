@@ -93,6 +93,7 @@ import com.twkevinzhang.newshub.ui.navigation.NavItems
 import com.twkevinzhang.newshub.ui.navigation.mainNavItems
 import com.twkevinzhang.newshub.ui.savedposts.SavedPostDetailScreen
 import com.twkevinzhang.newshub.ui.savedposts.SavedPostsScreen
+import com.twkevinzhang.newshub.ui.settings.AiSettingsScreen
 import com.twkevinzhang.newshub.ui.settings.SettingsScreen
 import com.twkevinzhang.newshub.ui.settings.ReadingPreferencesScreen
 import com.twkevinzhang.newshub.ui.theme.NewshubTheme
@@ -222,6 +223,7 @@ private fun NavGraphBuilder.threadDetailDestination(
     onNavigateUp: () -> Unit,
     onNavigateToBoards: () -> Unit,
     onNavigateToBoardSection: (sourceId: String) -> Unit,
+    onNavigateToAiSettings: () -> Unit,
 ) {
     composable(
         route = THREAD_DETAIL_ROUTE,
@@ -246,6 +248,7 @@ private fun NavGraphBuilder.threadDetailDestination(
             onNavigateUp = onNavigateUp,
             onNavigateToBoards = onNavigateToBoards,
             onNavigateToBoardSection = onNavigateToBoardSection,
+            onNavigateToAiSettings = onNavigateToAiSettings,
         )
     }
 }
@@ -298,6 +301,7 @@ private fun CollectionTimelineDestination(
                             onNavigateToBoardPicker = {
                                 navController.navigate("board_picker/collection/$collectionId")
                             },
+                            onNavigateToAiSettings = { navController.navigate("ai_settings") },
                             onThreadClick = { sourceKey, summary, boardName ->
                                 detailNavController.navigate(summary.threadDetailRoute(sourceKey, boardName)) {
                                     popUpTo("detail_empty")
@@ -338,6 +342,7 @@ private fun CollectionTimelineDestination(
                                     navController.navigate(MainNavItems.Boards.route)
                                 },
                                 onNavigateToBoardSection = navController::navigateToBoardSection,
+                                onNavigateToAiSettings = { navController.navigate("ai_settings") },
                             )
                         }
                     }
@@ -353,6 +358,7 @@ private fun CollectionTimelineDestination(
                     onNavigateToBoardPicker = {
                         navController.navigate("board_picker/collection/$collectionId")
                     },
+                    onNavigateToAiSettings = { navController.navigate("ai_settings") },
                     onThreadClick = { sourceKey, summary, boardName ->
                         navController.navigate(summary.threadDetailRoute(sourceKey, boardName))
                     },
@@ -575,6 +581,7 @@ fun bindAppScreen(navController: NavHostController = rememberNavController()) {
                         onNavigateUp = { navController.navigateUp() },
                         onNavigateToBoards = { navController.navigate(MainNavItems.Boards.route) },
                         onNavigateToBoardSection = navController::navigateToBoardSection,
+                        onNavigateToAiSettings = { navController.navigate("ai_settings") },
                     )
                     composable("boards") { entry ->
                         BottomBarPaddedContent(bottomOverlayHeight) {
@@ -623,12 +630,21 @@ fun bindAppScreen(navController: NavHostController = rememberNavController()) {
                                     onNavigateToReadingPreferences = {
                                         navController.navigate("reading_preferences")
                                     },
+                                    onNavigateToAiSettings = { navController.navigate("ai_settings") },
                                 )
                             }
                         }
                         composable("reading_preferences") {
                             BottomBarPaddedContent(bottomOverlayHeight) {
                                 ReadingPreferencesScreen(onNavigateUp = { navController.navigateUp() })
+                            }
+                        }
+                        composable("ai_settings") {
+                            BottomBarPaddedContent(bottomOverlayHeight) {
+                                AiSettingsScreen(
+                                    onNavigateUp = { navController.navigateUp() },
+                                    bottomOverlayHeight = bottomOverlayHeight,
+                                )
                             }
                         }
                         composable("reading_history") {

@@ -8,12 +8,15 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import com.twkevinzhang.data.AiCacheRepository
 import com.twkevinzhang.data.CollectionRepository
 import com.twkevinzhang.data.CollectionRepositoryImpl
 import com.twkevinzhang.data.ReadingHistoryRepository
+import com.twkevinzhang.data.RoomAiCacheRepository
 import com.twkevinzhang.data.SavedPostRepository
 import com.twkevinzhang.data.SourceIdentityRepository
 import com.twkevinzhang.data.ThreadNovelModeRepository
+import com.twkevinzhang.data.domain.AiDao
 import com.twkevinzhang.data.domain.CollectionDao
 import com.twkevinzhang.data.domain.CollectionDatabase
 import com.twkevinzhang.data.domain.PostReadDao
@@ -46,6 +49,10 @@ abstract class DataModule {
     @Singleton
     abstract fun bindThreadNovelModeRepository(impl: CollectionRepositoryImpl): ThreadNovelModeRepository
 
+    @Binds
+    @Singleton
+    abstract fun bindAiCacheRepository(impl: RoomAiCacheRepository): AiCacheRepository
+
     companion object {
         @Provides
         @Singleton
@@ -65,6 +72,9 @@ abstract class DataModule {
 
         @Provides
         fun providePostReadDao(db: CollectionDatabase): PostReadDao = db.postReadDao()
+
+        @Provides
+        fun provideAiDao(db: CollectionDatabase): AiDao = db.aiDao()
 
         @Provides
         fun provideSourceIdentityDao(db: CollectionDatabase): SourceIdentityDao = db.sourceIdentityDao()

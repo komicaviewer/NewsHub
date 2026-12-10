@@ -80,6 +80,8 @@ import com.twkevinzhang.extension_api.model.ThreadSummary
 import com.twkevinzhang.newshub.data.TimelineDisplayMode
 import com.twkevinzhang.newshub.ui.component.BodyLargeText
 import com.twkevinzhang.newshub.ui.component.ThreadSummaryCard
+import com.twkevinzhang.newshub.ui.component.TranslationErrorButton
+import com.twkevinzhang.newshub.ui.component.TranslationToggleButton
 import com.twkevinzhang.newshub.ui.theme.sourceHue
 
 private const val BAR_VISIBILITY_ANIMATION_MILLIS = 220
@@ -132,8 +134,10 @@ fun CollectionTimelineScreen(
     onThreadClick: (sourceKey: String, ThreadSummary, boardName: String?) -> Unit,
     onNavigateToBoardPicker: () -> Unit,
     onNavigateToBoards: () -> Unit,
+    onNavigateToAiSettings: () -> Unit = {},
     bottomOverlayHeight: Dp = 0.dp,
     viewModel: CollectionTimelineViewModel = hiltViewModel(),
+    translationViewModel: TimelineTranslationViewModel = hiltViewModel(),
 ) {
     val items = viewModel.timelinePager.collectAsLazyPagingItems()
     val collectionName by viewModel.collectionName.collectAsStateWithLifecycle()
@@ -147,6 +151,11 @@ fun CollectionTimelineScreen(
     val selectedSourceId by viewModel.selectedSourceId.collectAsStateWithLifecycle()
     val activeFeedFilters by viewModel.activeFeedFilters.collectAsStateWithLifecycle()
     val authenticationRequiredNotice by viewModel.authenticationRequiredNotice.collectAsStateWithLifecycle()
+    val translations by translationViewModel.translations.collectAsStateWithLifecycle()
+    val translationError by translationViewModel.error.collectAsStateWithLifecycle()
+    val translationOn by translationViewModel.translateOn.collectAsStateWithLifecycle()
+    val translating by translationViewModel.translating.collectAsStateWithLifecycle()
+    val listTranslationSources by translationViewModel.listSources.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val pullToRefreshState = rememberPullToRefreshState()
 
@@ -183,6 +192,11 @@ fun CollectionTimelineScreen(
             }
     }
 
+    // Failures happen mid-scroll, when the bars are usually hidden.
+    LaunchedEffect(translationError != null) {
+        if (translationError != null) timelineState.showBars()
+    }
+
     LaunchedEffect(authenticationRequiredNotice) {
         val sourceId = authenticationRequiredNotice ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
@@ -212,6 +226,23 @@ fun CollectionTimelineScreen(
                 onToggleDisplayMode = viewModel::toggleTimelineDisplayMode,
                 onSourceSelect = onSourceSelect,
                 onFeedFilterSelect = viewModel::selectFeedFilter,
+                extraAction = {
+                    val error = translationError
+                    if (error != null) {
+                        TranslationErrorButton(
+                            error = error,
+                            onRetry = translationViewModel::retry,
+                            onOpenAiSettings = onNavigateToAiSettings,
+                            onTurnOff = translationViewModel::turnOff,
+                        )
+                    } else if (availableSourceIds.any { it in listTranslationSources }) {
+                        TranslationToggleButton(
+                            on = translationOn,
+                            translating = translating,
+                            onToggle = translationViewModel::toggle,
+                        )
+                    }
+                },
             )
         },
     ) { topOverlayHeight ->
@@ -269,6 +300,11 @@ fun CollectionTimelineScreen(
                                     it.subscription.boardUrl == summary.boardUrl
                             }
                             val subscription = subscriptionRecord?.subscription
+                            subscription?.let {
+                                LaunchedEffect(it.sourceKey, summary) {
+                                    translationViewModel.onCardVisible(it.sourceKey, summary)
+                                }
+                            }
                             ThreadSummaryCard(
                                 summary = summary,
                                 alwaysUseRawImage = summary.sourceId in rawImageSourceIds,
@@ -276,6 +312,7 @@ fun CollectionTimelineScreen(
                                 boardName = subscription?.boardName,
                                 displayMode = timelineDisplayMode,
                                 isRead = subscription?.let { (it.sourceKey to summary.id) in readThreadKeys } == true,
+                                translation = subscription?.let { translations[it.sourceKey to summary.id] },
                                 onClick = {
                                     subscription?.let {
                                         onThreadClick(it.sourceKey, summary, it.boardName)
@@ -450,6 +487,7 @@ private fun TimelineTopBars(
     onToggleDisplayMode: () -> Unit,
     onSourceSelect: (String?) -> Unit,
     onFeedFilterSelect: (filterId: String, optionId: String) -> Unit,
+    extraAction: @Composable () -> Unit = {},
 ) {
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -461,6 +499,7 @@ private fun TimelineTopBars(
                     }
                 },
                 actions = {
+                    extraAction()
                     IconButton(onClick = onToggleDisplayMode) {
                         val compact = timelineDisplayMode == TimelineDisplayMode.COMPACT
                         Icon(

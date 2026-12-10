@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.History
@@ -23,6 +24,7 @@ fun SettingsScreen(
     onNavigateToReadingHistory: () -> Unit,
     onNavigateToSavedPosts: () -> Unit,
     onNavigateToReadingPreferences: () -> Unit = {},
+    onNavigateToAiSettings: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -41,6 +43,13 @@ fun SettingsScreen(
                     Icon(Icons.Outlined.Tune, contentDescription = null)
                 },
                 modifier = Modifier.appClickable(onClick = onNavigateToReadingPreferences),
+            )
+            ListItem(
+                headlineContent = { Text("AI") },
+                leadingContent = {
+                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+                },
+                modifier = Modifier.appClickable(onClick = onNavigateToAiSettings),
             )
             ListItem(
                 headlineContent = { Text("閱讀紀錄") },

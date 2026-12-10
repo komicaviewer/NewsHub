@@ -35,6 +35,8 @@ import com.twkevinzhang.extension_api.model.Paragraph
 import com.twkevinzhang.extension_api.model.ThreadSummary
 import com.twkevinzhang.extension_api.model.plainText
 import com.twkevinzhang.newshub.data.TimelineDisplayMode
+import com.twkevinzhang.newshub.data.TranslationDisplay
+import com.twkevinzhang.newshub.ui.collection.CardTranslation
 import com.twkevinzhang.newshub.ui.theme.Futaba
 import com.twkevinzhang.newshub.ui.theme.sourceHue
 
@@ -50,10 +52,11 @@ fun ThreadSummaryCard(
     boardName: String? = null,
     displayMode: TimelineDisplayMode = TimelineDisplayMode.MEDIA_FIRST,
     isRead: Boolean? = null,
+    translation: CardTranslation? = null,
     onClick: () -> Unit,
 ) {
     val content = summary.cardContent(alwaysUseRawImage)
-    val presentation = summary.cardPresentation(content)
+    val presentation = summary.cardPresentation(content).translated(translation)
     val faded = isRead == true
     val hasReplyCountColumn = displayMode == TimelineDisplayMode.COMPACT
 
@@ -171,8 +174,8 @@ private fun CompactThreadContent(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            ThreadTitle(presentation.title, faded)
-            ThreadPreview(presentation.preview, faded, maxLines = 2)
+            ThreadTitle(presentation, faded)
+            ThreadPreview(presentation, faded, maxLines = 2)
         }
         content.imageUrl?.let { imageUrl ->
             AsyncImage(
@@ -196,8 +199,8 @@ private fun MediaFirstThreadContent(
     faded: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        ThreadTitle(presentation.title, faded)
-        ThreadPreview(presentation.preview, faded, maxLines = 2)
+        ThreadTitle(presentation, faded)
+        ThreadPreview(presentation, faded, maxLines = 2)
     }
     content.imageUrl?.let { imageUrl ->
         AsyncImage(
@@ -216,8 +219,8 @@ private fun MediaFirstThreadContent(
 }
 
 @Composable
-private fun ThreadTitle(title: String?, faded: Boolean) {
-    title?.takeIf(String::isNotBlank)?.let {
+private fun ThreadTitle(presentation: ThreadSummaryCardPresentation, faded: Boolean) {
+    listOfNotNull(presentation.title, presentation.titleTranslation).filter(String::isNotBlank).forEach {
         Text(
             text = it,
             style = MaterialTheme.typography.titleMedium,
@@ -230,8 +233,8 @@ private fun ThreadTitle(title: String?, faded: Boolean) {
 }
 
 @Composable
-private fun ThreadPreview(preview: String?, faded: Boolean, maxLines: Int) {
-    preview?.let {
+private fun ThreadPreview(presentation: ThreadSummaryCardPresentation, faded: Boolean, maxLines: Int) {
+    listOfNotNull(presentation.preview, presentation.previewTranslation).forEach {
         Text(
             text = it,
             style = MaterialTheme.typography.bodyMedium,
@@ -260,7 +263,22 @@ internal data class ThreadSummaryCardContent(
 internal data class ThreadSummaryCardPresentation(
     val title: String?,
     val preview: String?,
+    /** Bilingual mode only: shown under the original. */
+    val titleTranslation: String? = null,
+    val previewTranslation: String? = null,
 )
+
+internal fun ThreadSummaryCardPresentation.translated(translation: CardTranslation?) = when (translation?.display) {
+    null -> this
+    TranslationDisplay.REPLACE -> copy(
+        title = translation.title ?: title,
+        preview = translation.preview ?: preview,
+    )
+    TranslationDisplay.BILINGUAL -> copy(
+        titleTranslation = translation.title,
+        previewTranslation = translation.preview,
+    )
+}
 
 internal fun ThreadSummary.cardContent(alwaysUseRawImage: Boolean): ThreadSummaryCardContent {
     val videoUrls = mutableSetOf<String>()

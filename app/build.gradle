@@ -151,6 +151,7 @@ dependencies {
     // TODO: Migrate to Junit5
     testImplementation libs.junit4
     testImplementation libs.coroutines.test
+    testImplementation libs.okhttp.mockwebserver
     androidTestImplementation libs.test.ext.junit
     androidTestImplementation libs.test.espresso
     androidTestImplementation libs.compose.ui.junit4
