@@ -2,6 +2,7 @@ package com.twkevinzhang.newshub.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -148,6 +149,20 @@ class PreferenceStore @Inject constructor(
             }
         }
     }
+
+    /** The timeline's translate switch for a collection; null until it is tapped. */
+    fun observeCollectionTranslate(collectionId: String) = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences -> preferences[collectionTranslateKey(collectionId)] }
+
+    suspend fun setCollectionTranslate(collectionId: String, enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[collectionTranslateKey(collectionId)] = enabled }
+    }
+
+    private fun collectionTranslateKey(collectionId: String) =
+        booleanPreferencesKey("collection_translate_$collectionId")
 
     private fun collectionSelectedSourceKey(collectionId: String) =
         stringPreferencesKey("collection_selected_source_$collectionId")

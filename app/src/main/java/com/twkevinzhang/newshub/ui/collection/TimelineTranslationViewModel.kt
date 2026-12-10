@@ -1,5 +1,6 @@
 package com.twkevinzhang.newshub.ui.collection
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.twkevinzhang.extension_api.model.ThreadSummary
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
@@ -45,16 +47,58 @@ private typealias TextKey = Pair<String, String>
 class TimelineTranslationViewModel internal constructor(
     private val config: StateFlow<AiConfig?>,
     preferences: Flow<Map<String, SourceAiPreference>?>,
-    private val translate: suspend (sourceKey: String, texts: List<String>) -> Map<String, String>,
+    storedToggle: Flow<Boolean?>,
+    private val saveToggle: suspend (Boolean) -> Unit,
+    private val translate: suspend (
+        sourceKey: String,
+        texts: List<String>,
+        onPartial: (Map<String, String>) -> Unit,
+    ) -> Map<String, String>,
 ) : ViewModel() {
     @Inject
-    constructor(configStore: AiConfigStore, preferenceStore: PreferenceStore, translator: Translator) :
-        this(configStore.config, preferenceStore.sourceAiPreferences, translator::translate)
+    constructor(
+        savedStateHandle: SavedStateHandle,
+        configStore: AiConfigStore,
+        preferenceStore: PreferenceStore,
+        translator: Translator,
+    ) : this(configStore, preferenceStore, translator, checkNotNull(savedStateHandle.get<String>("collectionId")))
+
+    private constructor(
+        configStore: AiConfigStore,
+        preferenceStore: PreferenceStore,
+        translator: Translator,
+        collectionId: String,
+    ) : this(
+        config = configStore.config,
+        preferences = preferenceStore.sourceAiPreferences,
+        storedToggle = preferenceStore.observeCollectionTranslate(collectionId),
+        saveToggle = { preferenceStore.setCollectionTranslate(collectionId, it) },
+        translate = translator::translate,
+    )
 
     private class Card(val sourceId: String, val title: String?, val preview: String?)
 
     /** Null until loaded, so cards seen at startup are not mistaken for untranslated sources. */
     private val preferences = preferences.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    /** Applies the user's tap at once, and for this visit even if saving it fails. */
+    private val sessionToggle = MutableStateFlow<Boolean?>(null)
+
+    /** Null until the stored switch is read, so a collection switched off sends nothing meanwhile. */
+    private val toggleState: StateFlow<Boolean?> =
+        combine(sessionToggle, storedToggle.map { it ?: true }) { session, stored -> session ?: stored }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val translateOn: StateFlow<Boolean> = toggleState.map { it == true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Sources with list translation, empty without AI; the switch is shown for collections holding one. */
+    val listSources: StateFlow<Set<String>> = combine(config, this.preferences) { config, preferences ->
+        if (config == null) emptySet() else preferences.orEmpty().filterValues { it.translateList }.keys
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    private val inFlight = MutableStateFlow(0)
+    val translating: StateFlow<Boolean> = combine(translateOn, inFlight) { on, count -> on && count > 0 }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     private val cards = MutableStateFlow<Map<Pair<String, String>, Card>>(emptyMap())
     private val results = MutableStateFlow<Map<TextKey, String>>(emptyMap())
     private val _error = MutableStateFlow<AiError?>(null)
@@ -65,12 +109,14 @@ class TimelineTranslationViewModel internal constructor(
     private val pending = LinkedHashMap<TextKey, String>()
     private val failed = LinkedHashMap<TextKey, String>()
     private val requested = HashSet<TextKey>()
+    /** Sent and not yet answered; one answered without a translation is not sent again. */
+    private val outstanding = HashSet<TextKey>()
     private var session = SupervisorJob(viewModelScope.coroutineContext.job)
     private var batchTimer: Job? = null
 
     val translations: StateFlow<Map<Pair<String, String>, CardTranslation>> =
-        combine(config, this.preferences, cards, results) { config, preferences, cards, results ->
-            if (config == null || preferences == null) return@combine emptyMap()
+        combine(config, translateOn, this.preferences, cards, results) { config, on, preferences, cards, results ->
+            if (config == null || !on || preferences == null) return@combine emptyMap()
             cards.mapNotNull { (key, card) ->
                 val preference = preferences[card.sourceId]?.takeIf { it.translateList } ?: return@mapNotNull null
                 // Names and the like come back unchanged; showing them again only repeats the line.
@@ -88,6 +134,7 @@ class TimelineTranslationViewModel internal constructor(
         viewModelScope.launch { config.drop(1).collect { reset() } }
         viewModelScope.launch {
             this@TimelineTranslationViewModel.preferences.filterNotNull().first()
+            toggleState.filterNotNull().first()
             awaitingPreferences.toList().also { awaitingPreferences.clear() }
                 .forEach { (sourceKey, summary) -> onCardVisible(sourceKey, summary) }
         }
@@ -95,7 +142,7 @@ class TimelineTranslationViewModel internal constructor(
 
     fun onCardVisible(sourceKey: String, summary: ThreadSummary) {
         if (config.value == null) return
-        val preferences = preferences.value ?: run {
+        val preferences = preferences.value?.takeIf { toggleState.value != null } ?: run {
             awaitingPreferences += sourceKey to summary
             return
         }
@@ -104,11 +151,49 @@ class TimelineTranslationViewModel internal constructor(
         cards.update {
             it + ((sourceKey to summary.id) to Card(summary.sourceId, presentation.title, presentation.preview))
         }
-        listOfNotNull(presentation.title, presentation.preview)
+        // Switched off, the card is only remembered, ready for the switch to come back on.
+        if (toggleState.value != true) return
+        queue(sourceKey, summary.sourceId, presentation.title, presentation.preview)
+        scheduleBatch()
+    }
+
+    private fun queue(sourceKey: String, sourceId: String, title: String?, preview: String?) {
+        listOfNotNull(title, preview)
             .map { sourceKey to it }
             .filterNot { it in requested || it in failed }
-            .forEach { pending[it] = summary.sourceId }
-        scheduleBatch()
+            .forEach { pending[it] = sourceId }
+    }
+
+    fun toggle() {
+        if (translateOn.value) turnOff() else turnOn()
+    }
+
+    /** Cancels what is waiting or running, so nothing more is billed; what has arrived stays. */
+    fun turnOff() {
+        stopRequests()
+        failed.clear()
+        _error.value = null
+        setToggle(false)
+    }
+
+    private fun turnOn() {
+        setToggle(true)
+        cards.value.forEach { (key, card) -> queue(key.first, card.sourceId, card.title, card.preview) }
+        batchTimer?.cancel()
+        send()
+    }
+
+    private fun setToggle(enabled: Boolean) {
+        sessionToggle.value = enabled
+        viewModelScope.launch {
+            try {
+                saveToggle(enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("collection toggle", e)
+            }
+        }
     }
 
     /** Sends the failed texts again, plus those held back while the error was shown. */
@@ -138,35 +223,55 @@ class TimelineTranslationViewModel internal constructor(
         val batch = pending.filterValues { preferences[it]?.translateList == true }
         pending.clear()
         requested += batch.keys
+        outstanding += batch.keys
+        val sentIn = session
         batch.keys.groupBy({ it.first }, { it.second }).forEach { (sourceKey, texts) ->
+            inFlight.update { it + 1 }
             viewModelScope.launch(session) {
                 try {
-                    val translated = translate(sourceKey, texts)
-                    results.update { current -> current + translated.mapKeys { (text, _) -> sourceKey to text } }
+                    val show = { part: Map<String, String> ->
+                        if (sentIn === session) {
+                            results.update { current -> current + part.mapKeys { (text, _) -> sourceKey to text } }
+                        }
+                    }
+                    show(translate(sourceKey, texts, show))
+                    if (sentIn === session) texts.forEach { outstanding -= sourceKey to it }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    texts.forEach { text ->
-                        val key = sourceKey to text
+                    // What arrived before the failure stays; only the rest is sent again.
+                    texts.map { sourceKey to it }.filterNot { it in results.value }.forEach { key ->
                         requested -= key
                         failed[key] = batch.getValue(key)
                     }
                     if (_error.value == null) {
-                        _error.value = e as? AiError ?: AiError.BadResponse.also {
-                            // Class name only: messages can quote forum text.
-                            Logger.getLogger("TimelineTranslationViewModel").warning("translate: ${e.javaClass.simpleName}")
-                        }
+                        _error.value = e as? AiError ?: AiError.BadResponse.also { log("translate", e) }
                     }
+                } finally {
+                    // A reset already zeroed the count for requests of an earlier session.
+                    if (sentIn === session) inFlight.update { it - 1 }
                 }
             }
         }
     }
 
-    private fun reset() {
+    // Class name only: messages can quote forum text.
+    private fun log(what: String, e: Exception) {
+        Logger.getLogger("TimelineTranslationViewModel").warning("$what: ${e.javaClass.simpleName}")
+    }
+
+    private fun stopRequests() {
         session.cancel()
         session = SupervisorJob(viewModelScope.coroutineContext.job)
         batchTimer = null
         pending.clear()
+        requested -= outstanding.filterNot { it in results.value }.toSet()
+        outstanding.clear()
+        inFlight.value = 0
+    }
+
+    private fun reset() {
+        stopRequests()
         failed.clear()
         requested.clear()
         cards.value = emptyMap()

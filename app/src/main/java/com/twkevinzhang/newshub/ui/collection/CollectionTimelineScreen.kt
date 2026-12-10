@@ -81,6 +81,7 @@ import com.twkevinzhang.newshub.data.TimelineDisplayMode
 import com.twkevinzhang.newshub.ui.component.BodyLargeText
 import com.twkevinzhang.newshub.ui.component.ThreadSummaryCard
 import com.twkevinzhang.newshub.ui.component.TranslationErrorButton
+import com.twkevinzhang.newshub.ui.component.TranslationToggleButton
 import com.twkevinzhang.newshub.ui.theme.sourceHue
 
 private const val BAR_VISIBILITY_ANIMATION_MILLIS = 220
@@ -152,6 +153,9 @@ fun CollectionTimelineScreen(
     val authenticationRequiredNotice by viewModel.authenticationRequiredNotice.collectAsStateWithLifecycle()
     val translations by translationViewModel.translations.collectAsStateWithLifecycle()
     val translationError by translationViewModel.error.collectAsStateWithLifecycle()
+    val translationOn by translationViewModel.translateOn.collectAsStateWithLifecycle()
+    val translating by translationViewModel.translating.collectAsStateWithLifecycle()
+    val listTranslationSources by translationViewModel.listSources.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val pullToRefreshState = rememberPullToRefreshState()
 
@@ -223,11 +227,19 @@ fun CollectionTimelineScreen(
                 onSourceSelect = onSourceSelect,
                 onFeedFilterSelect = viewModel::selectFeedFilter,
                 extraAction = {
-                    translationError?.let { error ->
+                    val error = translationError
+                    if (error != null) {
                         TranslationErrorButton(
                             error = error,
                             onRetry = translationViewModel::retry,
                             onOpenAiSettings = onNavigateToAiSettings,
+                            onTurnOff = translationViewModel::turnOff,
+                        )
+                    } else if (availableSourceIds.any { it in listTranslationSources }) {
+                        TranslationToggleButton(
+                            on = translationOn,
+                            translating = translating,
+                            onToggle = translationViewModel::toggle,
                         )
                     }
                 },

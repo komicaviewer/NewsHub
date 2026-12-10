@@ -154,6 +154,8 @@ class ThreadAiViewModel internal constructor(
     private val pending = LinkedHashSet<String>()
     private val failed = LinkedHashSet<String>()
     private val requested = HashSet<String>()
+    /** Sent and not yet answered; one answered without a translation is not sent again. */
+    private val outstanding = HashSet<String>()
     private var session = SupervisorJob(viewModelScope.coroutineContext.job)
     private var batchTimer: Job? = null
 
@@ -276,6 +278,7 @@ class ThreadAiViewModel internal constructor(
         val texts = pending.sortedBy { onScreen[it] ?: onScreen.size }
         pending.clear()
         requested += texts
+        outstanding += texts
         val sentIn = session
         inFlight.update { it + 1 }
         viewModelScope.launch(session) {
@@ -283,6 +286,7 @@ class ThreadAiViewModel internal constructor(
                 val show = { part: Map<String, String> -> if (sentIn === session) results.update { it + part } }
                 val translated = translate(texts) { show(it) }
                 show(translated)
+                if (sentIn === session) outstanding -= texts.toSet()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -305,7 +309,8 @@ class ThreadAiViewModel internal constructor(
         session = SupervisorJob(viewModelScope.coroutineContext.job)
         batchTimer = null
         pending.clear()
-        requested.retainAll(results.value.keys)
+        requested -= outstanding.filterNot { it in results.value }.toSet()
+        outstanding.clear()
         inFlight.value = 0
     }
 
