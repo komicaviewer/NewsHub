@@ -207,6 +207,41 @@ class TranslatorTest {
     }
 
     @Test
+    fun translate_skipsPoisonBatchAndContinues() = runTest {
+        val texts = (1..61).map { "t$it" }
+        fun reply(range: IntRange) = chatReply(
+            JsonObject().apply { range.forEachIndexed { i, n -> addProperty("${i + 1}", "譯$n") } }.toString(),
+        )
+        server.enqueue(reply(1..30))
+        server.enqueue(chatReply("抱歉，我無法翻譯"))
+        server.enqueue(reply(61..61))
+
+        val result = translator.translate("s", texts)
+
+        assertEquals((1..30).map { "t$it" } + "t61", result.keys.toList())
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun translate_rejectedBatchIsSkipped() = runTest {
+        val texts = (1..31).map { "t$it" }
+        server.enqueue(MockResponse().setResponseCode(413))
+        server.enqueue(chatReply("""{"1":"譯31"}"""))
+
+        assertEquals(mapOf("t31" to "譯31"), translator.translate("s", texts))
+    }
+
+    @Test
+    fun translate_throwsWhenEveryBatchIsPoison() = runTest {
+        val texts = (1..31).map { "t$it" }
+        server.enqueue(chatReply("not json"))
+        server.enqueue(MockResponse().setResponseCode(400))
+
+        assertEquals(AiError.Http(400), errorOf { translator.translate("s", texts) })
+        assertTrue(cache.translations.isEmpty())
+    }
+
+    @Test
     fun translate_sharesFailureWithWaiter() = runTest {
         server.enqueue(MockResponse().setResponseCode(401))
 

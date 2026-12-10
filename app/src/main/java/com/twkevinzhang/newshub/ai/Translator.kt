@@ -41,7 +41,7 @@ class Translator internal constructor(
     private val inFlight = ConcurrentHashMap<Pair<String, String>, CompletableDeferred<Outcome>>()
     private val purged = AtomicBoolean()
 
-    /** 回傳 原文→譯文；失敗拋 AiError，已完成的批次仍寫入快取 */
+    /** 回傳 原文→譯文；被拒的批次視為缺漏，全部被拒或其他失敗拋 AiError，已完成的批次仍寫入快取 */
     suspend fun translate(sourceKey: String, texts: List<String>): Map<String, String> {
         val config = config() ?: return emptyMap()
         if (purged.compareAndSet(false, true)) {
@@ -101,10 +101,20 @@ class Translator internal constructor(
             if (hit != null) finish(text, hit)
             hit == null
         }
-        batches(missing).forEach { batch ->
+        val batches = batches(missing)
+        var rejected = 0
+        batches.forEach { batch ->
             val payload = JsonObject()
             batch.forEachIndexed { index, text -> payload.addProperty("${index + 1}", text) }
-            val reply = parseTranslationReply(client.complete(config, "$TRANSLATE_PROMPT\n$payload"))
+            val reply = try {
+                parseTranslationReply(client.complete(config, "$TRANSLATE_PROMPT\n$payload"))
+            } catch (error: AiError) {
+                if (!error.rejectsOnlyThisBatch()) throw error
+                // One unprocessable text must not block, or re-bill on every retry, the rest.
+                rejected++
+                if (rejected == batches.size) throw error
+                emptyMap()
+            }
             val translations = batch.mapIndexed { index, text ->
                 text to reply["${index + 1}"]?.takeIf { it.isNotBlank() }
             }
@@ -131,6 +141,13 @@ class Translator internal constructor(
         .digest(text.toByteArray())
         .joinToString("") { "%02x".format(it) }
 }
+
+/**
+ * Errors caused by what this batch sent rather than by the account or connection. When every
+ * batch of a call fails this way, the error is thrown so a misconfiguration still shows.
+ */
+private fun AiError.rejectsOnlyThisBatch(): Boolean =
+    this == AiError.BadResponse || (this is AiError.Http && code in setOf(400, 413, 422))
 
 /** Groups texts into requests; a text longer than [maxChars] gets a request of its own. */
 internal fun batches(texts: List<String>, maxChars: Int = 4000, maxItems: Int = 30): List<List<String>> {
