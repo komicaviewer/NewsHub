@@ -107,6 +107,9 @@ class ThreadAiViewModel internal constructor(
     private var session = SupervisorJob(viewModelScope.coroutineContext.job)
     private var batchTimer: Job? = null
 
+    /** Bumped by [turnOff]: failures of requests sent before it are not reported. */
+    private var offCount = 0
+
     private val active get() = config.value != null && translateOn.value
 
     init {
@@ -121,21 +124,27 @@ class ThreadAiViewModel internal constructor(
     }
 
     fun toggle() {
-        val enabled = !translateOn.value
+        if (translateOn.value) turnOff() else setToggle(true)
+    }
+
+    /** Always off, whatever the current state; settles a failure, and turning on again is the retry. */
+    fun turnOff() {
+        offCount++
+        _error.value = null
+        pending.clear()
+        failed.clear()
+        setToggle(false)
+    }
+
+    private fun setToggle(enabled: Boolean) {
         sessionToggle.value = enabled
-        if (!enabled) {
-            // Turning it off settles a failure; turning it on again is the user's retry.
-            _error.value = null
-            pending.clear()
-            failed.clear()
-        }
         viewModelScope.launch {
             try {
                 saveThreadToggle(enabled)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.getLogger("ThreadAiViewModel").warning("thread toggle: ${e.javaClass.simpleName}")
+                log("thread toggle", e)
             }
         }
     }
@@ -146,6 +155,11 @@ class ThreadAiViewModel internal constructor(
         if (trimmedTitle != null) titleText.value = trimmedTitle
         lastVisible = listOfNotNull(trimmedTitle) + contents.flatMap { paragraphs -> paragraphs.textBlocks().map { it.text } }
         queue(lastVisible)
+    }
+
+    /** Contents shown over the list (replies dialog, quote preview); not replayed later. */
+    fun onOverlayVisible(contents: List<List<Paragraph>>) {
+        queue(contents.flatMap { paragraphs -> paragraphs.textBlocks().map { it.text } })
     }
 
     /** Sends the failed texts again, plus those held back while the error was shown. */
@@ -175,14 +189,19 @@ class ThreadAiViewModel internal constructor(
         val texts = pending.toList()
         pending.clear()
         requested += texts
+        val sentAfter = offCount
         viewModelScope.launch(session) {
             try {
                 val translated = translate(texts)
                 results.update { it + translated }
-            } catch (error: AiError) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 requested -= texts.toSet()
+                // Turned off meanwhile: nothing to report; turning it on again re-sends.
+                if (sentAfter != offCount || !active) return@launch
                 failed += texts
-                if (_error.value == null) _error.value = error
+                if (_error.value == null) _error.value = e as? AiError ?: AiError.BadResponse.also { log("translate", e) }
             }
         }
     }
@@ -207,6 +226,10 @@ private class ThreadRef(savedStateHandle: SavedStateHandle) {
 
 /** A Room failure reads as "never set", so the Source default applies instead of crashing. */
 private fun Flow<Boolean?>.nullOnFailure(): Flow<Boolean?> = catch { e ->
-    Logger.getLogger("ThreadAiViewModel").warning("thread toggle: ${e.javaClass.simpleName}")
+    log("thread toggle", e)
     emit(null)
 }
+
+/** Class name only: messages can quote forum text. */
+private fun log(what: String, e: Throwable) =
+    Logger.getLogger("ThreadAiViewModel").warning("$what: ${e.javaClass.simpleName}")

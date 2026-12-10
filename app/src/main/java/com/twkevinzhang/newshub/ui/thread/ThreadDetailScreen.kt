@@ -640,7 +640,9 @@ fun ThreadDetailScreen(
             }
 
             previewPost?.let { post ->
-                LaunchedEffect(post) { aiViewModel.onVisible(null, listOf(post.content)) }
+                LaunchedEffect(post, translation != null) {
+                if (translation != null) aiViewModel.onOverlayVisible(listOf(post.content))
+            }
                 AlertDialog(
                     onDismissRequest = { viewModel.dismissPreview() },
                     confirmButton = {
@@ -676,7 +678,8 @@ fun ThreadDetailScreen(
                 val dialogReplies = remember(thread, postId) {
                     thread!!.posts.filterRepliesBy(postId)
                 }
-                LaunchedEffect(dialogReplies) { aiViewModel.onVisible(null, dialogReplies.map { it.content }) }
+                val repliesListState = rememberLazyListState()
+            ReportVisibleReplies(repliesListState, dialogReplies, translation != null, aiViewModel::onOverlayVisible)
                 AlertDialog(
                     onDismissRequest = { repliesDialogForPostId = null },
                     confirmButton = {
@@ -684,7 +687,7 @@ fun ThreadDetailScreen(
                     },
                     title = { Text("回文清單 (${dialogReplies.size})") },
                     text = {
-                        LazyColumn {
+                        LazyColumn(state = repliesListState) {
                             items(dialogReplies, key = { it.id }) { reply ->
                                 AppCard(
                                     onClick = {

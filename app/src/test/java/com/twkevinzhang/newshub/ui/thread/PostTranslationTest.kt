@@ -93,4 +93,11 @@ class PostTranslationTest {
         val withComment = translationWindow(entries, visibleKeys = setOf("1"), ahead = 1)
         assertEquals(listOf("p1", "comment"), withComment.map { (it.first() as Paragraph.Text).content })
     }
+
+    @Test
+    fun visibleWindow_clampsToEnd() {
+        val items = (1..5).map { "$it" }
+        assertEquals(listOf("4", "5"), visibleWindow(items, { it }, setOf("4"), ahead = 10))
+        assertEquals(emptyList<String>(), visibleWindow(items, { it }, setOf("x")))
+    }
 }

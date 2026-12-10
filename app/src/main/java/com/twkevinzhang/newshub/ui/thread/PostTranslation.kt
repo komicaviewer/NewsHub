@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.twkevinzhang.extension_api.model.Paragraph
+import com.twkevinzhang.extension_api.model.Post
 import com.twkevinzhang.newshub.ai.textBlocks
 import com.twkevinzhang.newshub.data.TranslationDisplay
 import com.twkevinzhang.newshub.ui.component.BodyMediumText
@@ -87,27 +88,29 @@ internal fun paragraphSlots(
     }
 }
 
+/** The visible items and the [ahead] items after them, in list order. */
+internal fun <T> visibleWindow(items: List<T>, key: (T) -> Any, visibleKeys: Set<Any>, ahead: Int = 10): List<T> {
+    val visible = items.indices.filter { key(items[it]) in visibleKeys }
+    if (visible.isEmpty()) return emptyList()
+    return items.subList(visible.first(), (visible.last() + ahead + 1).coerceAtMost(items.size))
+}
+
 /** Contents of the visible rows and the [ahead] rows after them, in list order. */
 internal fun translationWindow(
     entries: List<ThreadListEntry>,
     visibleKeys: Set<Any>,
     ahead: Int = 10,
-): List<List<Paragraph>> {
-    val visible = entries.indices.filter { entries[it].key in visibleKeys }
-    if (visible.isEmpty()) return emptyList()
-    return entries.subList(visible.first(), (visible.last() + ahead + 1).coerceAtMost(entries.size))
-        .mapNotNull { entry ->
-            when (entry) {
-                is ThreadListEntry.PostEntry -> entry.post.post.content
-                is ThreadListEntry.CommentEntry -> (entry.row as? CommentRow.Item)?.comment?.content
-            }
-        }
+): List<List<Paragraph>> = visibleWindow(entries, { it.key }, visibleKeys, ahead).mapNotNull { entry ->
+    when (entry) {
+        is ThreadListEntry.PostEntry -> entry.post.post.content
+        is ThreadListEntry.CommentEntry -> (entry.row as? CommentRow.Item)?.comment?.content
+    }
 }
 
 /** The subject the original post shows, or null when the source left it empty. */
 internal fun String?.displayedThreadTitle(): String? = this?.trim()?.takeUnless { it.isBlank() || it == "無題" }
 
-/** Reports the rows in view, plus some ahead, while translation is on. */
+/** Reports the thread rows in view, plus some ahead, while translation is on. */
 @Composable
 internal fun ReportVisibleForTranslation(
     listState: LazyListState,
@@ -117,14 +120,39 @@ internal fun ReportVisibleForTranslation(
     onVisible: (title: String?, contents: List<List<Paragraph>>) -> Unit,
 ) {
     val report by rememberUpdatedState(onVisible)
-    LaunchedEffect(listState, entries, title, active) {
+    ReportVisibleKeys(listState, entries, title, active) { keys ->
+        val originalPostVisible = entries.firstOrNull()?.let { it.key in keys } == true
+        report(title.takeIf { originalPostVisible }, translationWindow(entries, keys))
+    }
+}
+
+/** Reports the replies in a dialog's list that are in view, plus some ahead, while translation is on. */
+@Composable
+internal fun ReportVisibleReplies(
+    listState: LazyListState,
+    replies: List<Post>,
+    active: Boolean,
+    onVisible: (contents: List<List<Paragraph>>) -> Unit,
+) {
+    val report by rememberUpdatedState(onVisible)
+    ReportVisibleKeys(listState, replies, null, active) { keys ->
+        report(visibleWindow(replies, Post::id, keys).map(Post::content))
+    }
+}
+
+@Composable
+private fun ReportVisibleKeys(
+    listState: LazyListState,
+    items: List<*>,
+    extraKey: Any?,
+    active: Boolean,
+    onKeys: (Set<Any>) -> Unit,
+) {
+    LaunchedEffect(listState, items, extraKey, active) {
         if (!active) return@LaunchedEffect
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapTo(HashSet<Any>()) { it.key } }
             .distinctUntilChanged()
-            .collect { keys ->
-                val originalPostVisible = entries.firstOrNull()?.let { it.key in keys } == true
-                report(title.takeIf { originalPostVisible }, translationWindow(entries, keys))
-            }
+            .collect(onKeys)
     }
 }
 
@@ -140,7 +168,7 @@ internal fun ThreadTranslationAction(viewModel: ThreadAiViewModel, onOpenAiSetti
             error = it,
             onRetry = viewModel::retry,
             onOpenAiSettings = onOpenAiSettings,
-            onTurnOff = viewModel::toggle,
+            onTurnOff = viewModel::turnOff,
         )
         return
     }
