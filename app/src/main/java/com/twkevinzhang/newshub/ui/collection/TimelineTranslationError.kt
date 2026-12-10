@@ -1,9 +1,6 @@
 package com.twkevinzhang.newshub.ui.collection
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.DropdownMenu
@@ -17,11 +14,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.twkevinzhang.newshub.ai.AiError
 
-/** The list's translation failed: an icon whose menu tells why and offers a retry. */
+/** The list's translation failed: a top-bar icon whose menu tells why and offers a retry. */
 @Composable
 internal fun TimelineTranslationError(
     error: AiError,
@@ -29,33 +24,31 @@ internal fun TimelineTranslationError(
     onOpenAiSettings: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        Box {
-            IconButton(onClick = { expanded = true }) {
-                Icon(
-                    imageVector = Icons.Outlined.Translate,
-                    contentDescription = "翻譯失敗",
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                DropdownMenuItem(text = { Text(error.reason()) }, onClick = {}, enabled = false)
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Outlined.Translate,
+                contentDescription = "翻譯失敗",
+                tint = MaterialTheme.colorScheme.error,
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text(error.reason()) }, onClick = {}, enabled = false)
+            DropdownMenuItem(
+                text = { Text("重試") },
+                onClick = {
+                    expanded = false
+                    onRetry()
+                },
+            )
+            if (error == AiError.Auth) {
                 DropdownMenuItem(
-                    text = { Text("重試") },
+                    text = { Text("AI 設定") },
                     onClick = {
                         expanded = false
-                        onRetry()
+                        onOpenAiSettings()
                     },
                 )
-                if (error == AiError.Auth) {
-                    DropdownMenuItem(
-                        text = { Text("AI 設定") },
-                        onClick = {
-                            expanded = false
-                            onOpenAiSettings()
-                        },
-                    )
-                }
             }
         }
     }

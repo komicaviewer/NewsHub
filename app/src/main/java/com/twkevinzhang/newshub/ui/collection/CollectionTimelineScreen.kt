@@ -187,6 +187,11 @@ fun CollectionTimelineScreen(
             }
     }
 
+    // Failures happen mid-scroll, when the bars are usually hidden.
+    LaunchedEffect(translationError != null) {
+        if (translationError != null) timelineState.showBars()
+    }
+
     LaunchedEffect(authenticationRequiredNotice) {
         val sourceId = authenticationRequiredNotice ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
@@ -216,6 +221,15 @@ fun CollectionTimelineScreen(
                 onToggleDisplayMode = viewModel::toggleTimelineDisplayMode,
                 onSourceSelect = onSourceSelect,
                 onFeedFilterSelect = viewModel::selectFeedFilter,
+                extraAction = {
+                    translationError?.let { error ->
+                        TimelineTranslationError(
+                            error = error,
+                            onRetry = translationViewModel::retry,
+                            onOpenAiSettings = onNavigateToAiSettings,
+                        )
+                    }
+                },
             )
         },
     ) { topOverlayHeight ->
@@ -261,15 +275,6 @@ fun CollectionTimelineScreen(
                                         viewModel.clearSourceLoadFailures()
                                         items.refresh()
                                     },
-                                )
-                            }
-                        }
-                        translationError?.let { error ->
-                            item(key = "translation-error") {
-                                TimelineTranslationError(
-                                    error = error,
-                                    onRetry = translationViewModel::retry,
-                                    onOpenAiSettings = onNavigateToAiSettings,
                                 )
                             }
                         }
@@ -469,6 +474,7 @@ private fun TimelineTopBars(
     onToggleDisplayMode: () -> Unit,
     onSourceSelect: (String?) -> Unit,
     onFeedFilterSelect: (filterId: String, optionId: String) -> Unit,
+    extraAction: @Composable () -> Unit = {},
 ) {
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -480,6 +486,7 @@ private fun TimelineTopBars(
                     }
                 },
                 actions = {
+                    extraAction()
                     IconButton(onClick = onToggleDisplayMode) {
                         val compact = timelineDisplayMode == TimelineDisplayMode.COMPACT
                         Icon(
