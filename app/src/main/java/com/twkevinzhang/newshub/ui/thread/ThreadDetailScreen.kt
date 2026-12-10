@@ -1496,7 +1496,8 @@ private fun ParagraphsContent(
                 val paragraph = paragraphs[(slot as ParagraphSlot.Original).index]
                 val isMedia = paragraph is Paragraph.ImageInfo || paragraph is Paragraph.VideoInfo
                 if (isMedia && !showMedia) return@forEach
-                Box(modifier = if (slot.tappable) Modifier.onPlainTap(toggleOriginal) else Modifier) {
+                val index = if (isMedia) mediaIndex++ else -1
+                val content: @Composable () -> Unit = {
                     when (paragraph) {
                         is Paragraph.Text -> if (useSmallText) paragraph.Small() else paragraph.View()
                         is Paragraph.RichText -> if (useSmallText) paragraph.Small() else paragraph.View()
@@ -1505,20 +1506,17 @@ private fun ParagraphsContent(
                             if (useSmallText) paragraph.Small() else paragraph.View(onReplyToClick)
                         }
                         is Paragraph.Link -> if (useSmallText) paragraph.Small() else paragraph.View()
-                        is Paragraph.ImageInfo -> {
-                            val index = mediaIndex++
-                            paragraph.View(
-                                alwaysUseRawImage,
-                                onClick = onMediaClick?.let { cb -> { cb(index) } },
-                                maxHeight = if (useSmallText) CommentImageMaxHeight else null,
-                            )
-                        }
-                        is Paragraph.VideoInfo -> {
-                            val index = mediaIndex++
-                            paragraph.View(onClick = onMediaClick?.let { cb -> { cb(index) } })
-                        }
+                        is Paragraph.ImageInfo -> paragraph.View(
+                            alwaysUseRawImage,
+                            onClick = onMediaClick?.let { cb -> { cb(index) } },
+                            maxHeight = if (useSmallText) CommentImageMaxHeight else null,
+                        )
+                        is Paragraph.VideoInfo -> paragraph.View(onClick = onMediaClick?.let { cb -> { cb(index) } })
                     }
                 }
+                // A wrapper is a layout node of its own; only tappable paragraphs get one, so
+                // paragraphs that emit nothing add no spacing gap.
+                if (slot.tappable) Box(modifier = Modifier.onPlainTap(toggleOriginal)) { content() } else content()
             }
         }
     }

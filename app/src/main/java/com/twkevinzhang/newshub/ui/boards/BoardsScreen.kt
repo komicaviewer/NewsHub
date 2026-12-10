@@ -173,6 +173,7 @@ fun BoardsScreen(
                             SourceHeader(
                                 source = source,
                                 authState = authStates[source.id] ?: AuthState.Unknown,
+                                aiEnabled = aiEnabled,
                                 onOpenImageSettings = { imageSettingsSourceId = source.id },
                                 onLoginClick = onLoginClick,
                                 onLogoutClick = onLogoutClick,
@@ -382,6 +383,7 @@ private fun SourceBoardLoginRequired(onLogin: () -> Unit) {
 private fun SourceHeader(
     source: Source,
     authState: AuthState,
+    aiEnabled: Boolean,
     onOpenImageSettings: () -> Unit,
     onLoginClick: (String) -> Unit,
     onLogoutClick: (String) -> Unit,
@@ -411,7 +413,7 @@ private fun SourceHeader(
                 TitleMediumText(text = source.name)
             }
             IconButton(onClick = onOpenImageSettings) {
-                Icon(Icons.Outlined.Settings, contentDescription = "${source.name} 圖片設定")
+                Icon(Icons.Outlined.Settings, contentDescription = if (aiEnabled) "${source.name} 設定" else "${source.name} 圖片設定")
             }
         }
         if (source is AuthenticatedSource) {

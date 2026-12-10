@@ -58,7 +58,10 @@ internal fun SourceImageSettingsSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
         ) {
-            TitleMediumText(text = source.name, modifier = Modifier.padding(bottom = 8.dp))
+            TitleMediumText(
+                text = if (aiPreference != null) source.name else "${source.name} 圖片",
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
             ImageScopeChoices(
                 title = "Timeline 圖片",
                 scope = ImageScope.TIMELINE,
