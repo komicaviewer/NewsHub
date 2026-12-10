@@ -60,6 +60,8 @@ class AiSettingsViewModel internal constructor(
         private set
 
     private var testJob: Job? = null
+    /** Bumped by every newer action, so a late cache result is not reported over it. */
+    private var action = 0
 
     init {
         show(store.config.value)
@@ -114,6 +116,7 @@ class AiSettingsViewModel internal constructor(
     }
 
     fun cancelTest() {
+        action++
         testJob?.cancel()
         testJob = null
         testing = false
@@ -133,8 +136,9 @@ class AiSettingsViewModel internal constructor(
     fun clearCache() {
         cancelTest()
         status = null
+        val current = action
         viewModelScope.launch {
-            status = try {
+            val result = try {
                 cache.clearAll()
                 AiSettingsStatus.Cleared
             } catch (error: CancellationException) {
@@ -142,6 +146,7 @@ class AiSettingsViewModel internal constructor(
             } catch (error: Exception) {
                 AiSettingsStatus.ClearFailed
             }
+            if (current == action) status = result
         }
     }
 

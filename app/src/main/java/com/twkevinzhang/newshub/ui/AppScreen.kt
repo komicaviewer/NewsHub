@@ -622,7 +622,10 @@ fun bindAppScreen(navController: NavHostController = rememberNavController()) {
                         }
                         composable("ai_settings") {
                             BottomBarPaddedContent(bottomOverlayHeight) {
-                                AiSettingsScreen(onNavigateUp = { navController.navigateUp() })
+                                AiSettingsScreen(
+                                    onNavigateUp = { navController.navigateUp() },
+                                    bottomOverlayHeight = bottomOverlayHeight,
+                                )
                             }
                         }
                         composable("reading_history") {

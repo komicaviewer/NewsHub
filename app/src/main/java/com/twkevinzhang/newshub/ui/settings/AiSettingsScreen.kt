@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 
@@ -50,10 +51,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 @Composable
 fun AiSettingsScreen(
     onNavigateUp: () -> Unit,
+    bottomOverlayHeight: Dp,
     viewModel: AiSettingsViewModel = hiltViewModel(),
 ) {
-    // AppScreen 已消耗 navigation bar insets，imePadding() 會少掉這段高度。
-    val imePadding = WindowInsets.ime.asPaddingValues()
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
 
     Scaffold(
         topBar = {
@@ -71,7 +72,7 @@ fun AiSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(imePadding)
+                .padding(bottom = imeBottomPadding(imeBottom, bottomOverlayHeight))
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -112,6 +113,9 @@ fun AiSettingsScreen(
         }
     }
 }
+
+/** The route already ends above the bottom bar, so only the keyboard's excess over it is added. */
+internal fun imeBottomPadding(ime: Dp, bottomOverlay: Dp): Dp = (ime - bottomOverlay).coerceAtLeast(0.dp)
 
 @Composable
 private fun Field(

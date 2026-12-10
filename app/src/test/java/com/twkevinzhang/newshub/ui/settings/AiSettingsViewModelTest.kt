@@ -1,5 +1,6 @@
 package com.twkevinzhang.newshub.ui.settings
 
+import androidx.compose.ui.unit.dp
 import com.twkevinzhang.data.AiCacheRepository
 import com.twkevinzhang.newshub.ai.AiConfig
 import com.twkevinzhang.newshub.ai.AiConfigStore
@@ -28,8 +29,10 @@ class AiSettingsViewModelTest {
     )
     private var cacheCleared = 0
     private var cacheFails = false
+    private var cacheGate: CompletableDeferred<Unit>? = null
     private val cache: AiCacheRepository = object : AiCacheRepository by FakeAiCacheRepository() {
         override suspend fun clearAll() {
+            cacheGate?.await()
             if (cacheFails) error("db")
             cacheCleared++
         }
@@ -242,5 +245,26 @@ class AiSettingsViewModelTest {
         viewModel.clearCache()
 
         assertEquals(AiSettingsStatus.ClearFailed, viewModel.status)
+    }
+
+    @Test
+    fun clearCache_lateResultDoesNotOverwriteNewerStatus() {
+        val gate = CompletableDeferred<Unit>()
+        cacheGate = gate
+        val viewModel = viewModel()
+        viewModel.fill()
+        viewModel.clearCache()
+
+        viewModel.testConnection()
+        gate.complete(Unit)
+
+        assertEquals(1, cacheCleared)
+        assertEquals(AiSettingsStatus.Connected, viewModel.status)
+    }
+
+    @Test
+    fun imeBottomPadding_subtractsBottomOverlay() {
+        assertEquals(220.dp, imeBottomPadding(ime = 300.dp, bottomOverlay = 80.dp))
+        assertEquals(0.dp, imeBottomPadding(ime = 0.dp, bottomOverlay = 80.dp))
     }
 }
