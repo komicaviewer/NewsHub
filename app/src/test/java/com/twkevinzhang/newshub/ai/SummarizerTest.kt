@@ -75,6 +75,14 @@ class SummarizerTest {
     }
 
     @Test
+    fun summaryInput_defaultCapFitsSmallContextModels() {
+        // CJK is about one token per character; 32k-context models must still accept it.
+        val posts = (0..999).map { post(it, "文".repeat(100)) }
+
+        assertTrue(summaryInput(posts).length <= 24_000)
+    }
+
+    @Test
     fun summaryInput_truncatesOversizedHeadAndKeepsTail() {
         val input = summaryInput(listOf(post(0, "a".repeat(500)), post(1, "last")), maxChars = 100)
 

@@ -25,7 +25,7 @@ fun summaryReplyCount(posts: List<Post>): Int =
  * The thread as plain text. Past [maxChars] it keeps the first entry, then as many whole entries
  * from the start and from the end as fit.
  */
-internal fun summaryInput(posts: List<Post>, maxChars: Int = 60_000): String {
+internal fun summaryInput(posts: List<Post>, maxChars: Int = 24_000): String {
     val entries = posts
         .flatMap { post -> listOf(post.content) + post.comments.map { it.content } }
         .map { it.toPlainText() }
