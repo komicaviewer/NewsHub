@@ -13,7 +13,9 @@ import com.twkevinzhang.newshub.data.TranslationDisplay
 import com.twkevinzhang.newshub.ui.component.cardContent
 import com.twkevinzhang.newshub.ui.component.cardPresentation
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.logging.Logger
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -137,13 +139,20 @@ class TimelineTranslationViewModel internal constructor(
                 try {
                     val translated = translate(sourceKey, texts)
                     results.update { current -> current + translated.mapKeys { (text, _) -> sourceKey to text } }
-                } catch (error: AiError) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
                     texts.forEach { text ->
                         val key = sourceKey to text
                         requested -= key
                         failed[key] = batch.getValue(key)
                     }
-                    if (_error.value == null) _error.value = error
+                    if (_error.value == null) {
+                        _error.value = e as? AiError ?: AiError.BadResponse.also {
+                            // Class name only: messages can quote forum text.
+                            Logger.getLogger("TimelineTranslationViewModel").warning("translate: ${e.javaClass.simpleName}")
+                        }
+                    }
                 }
             }
         }

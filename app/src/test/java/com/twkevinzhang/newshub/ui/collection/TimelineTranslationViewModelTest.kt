@@ -131,6 +131,18 @@ class TimelineTranslationViewModelTest {
     }
 
     @Test
+    fun unexpectedFailure_showsErrorInsteadOfCrashing() = runTest(dispatcher) {
+        val viewModel = TimelineTranslationViewModel(config, preferences) { _, _ ->
+            throw IllegalStateException("boom")
+        }.also { runCurrent() }
+
+        viewModel.onCardVisible("k", card("1"))
+        advanceUntilIdle()
+
+        assertEquals(AiError.BadResponse, viewModel.error.value)
+    }
+
+    @Test
     fun listTranslateSwitchedOff_hidesTranslations() = runTest(dispatcher) {
         val viewModel = viewModel()
         viewModel.onCardVisible("k", card("1"))
