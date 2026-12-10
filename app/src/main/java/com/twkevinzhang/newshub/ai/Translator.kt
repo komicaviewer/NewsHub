@@ -41,8 +41,15 @@ class Translator internal constructor(
     private val inFlight = ConcurrentHashMap<Pair<String, String>, CompletableDeferred<Outcome>>()
     private val purged = AtomicBoolean()
 
-    /** 回傳 原文→譯文；被拒的批次視為缺漏，全部被拒或其他失敗拋 AiError，已完成的批次仍寫入快取 */
-    suspend fun translate(sourceKey: String, texts: List<String>): Map<String, String> {
+    /**
+     * 回傳 原文→譯文；被拒的批次視為缺漏，全部被拒或其他失敗拋 AiError，已完成的批次仍寫入快取。
+     * [onPartial] 在查完快取與每批回來時先交出該部分。
+     */
+    suspend fun translate(
+        sourceKey: String,
+        texts: List<String>,
+        onPartial: (Map<String, String>) -> Unit = {},
+    ): Map<String, String> {
         val config = config() ?: return emptyMap()
         if (purged.compareAndSet(false, true)) {
             bestEffort { cache.purgeTranslationsOlderThan(System.currentTimeMillis() - CACHE_MAX_AGE_MILLIS) }
@@ -58,7 +65,7 @@ class Translator internal constructor(
                     val other = inFlight.putIfAbsent(sourceKey to text, mine)
                     if (other == null) claimed[text] = mine else waiting[text] = other
                 }
-                if (claimed.isNotEmpty()) translateClaimed(config, sourceKey, claimed, result)
+                if (claimed.isNotEmpty()) translateClaimed(config, sourceKey, claimed, result, onPartial)
             } catch (error: AiError) {
                 claimed.values.forEach { it.complete(Outcome.Failed(error)) }
                 throw error
@@ -87,6 +94,7 @@ class Translator internal constructor(
         sourceKey: String,
         claimed: Map<String, CompletableDeferred<Outcome>>,
         result: MutableMap<String, String>,
+        onPartial: (Map<String, String>) -> Unit,
     ) {
         fun finish(text: String, translation: String?) {
             translation?.let { result[text] = it }
@@ -101,6 +109,11 @@ class Translator internal constructor(
             if (hit != null) finish(text, hit)
             hit == null
         }
+        fun report(texts: Collection<String>) {
+            val part = texts.mapNotNull { text -> result[text]?.let { text to it } }.toMap()
+            if (part.isNotEmpty()) onPartial(part)
+        }
+        report(claimed.keys - missing.toSet())
         val batches = batches(missing)
         var rejected = 0
         batches.forEach { batch ->
@@ -124,6 +137,7 @@ class Translator internal constructor(
             }.toMap()
             if (byHash.isNotEmpty()) bestEffort { cache.saveTranslations(sourceKey, TARGET_LANG, byHash) }
             translations.forEach { (text, translation) -> finish(text, translation) }
+            report(batch)
         }
     }
 
@@ -151,7 +165,7 @@ private fun AiError.rejectsOnlyThisBatch(): Boolean =
     this == AiError.BadResponse || (this is AiError.Http && code in setOf(400, 413, 422))
 
 /** Groups texts into requests; a text longer than [maxChars] gets a request of its own. */
-internal fun batches(texts: List<String>, maxChars: Int = 4000, maxItems: Int = 30): List<List<String>> {
+internal fun batches(texts: List<String>, maxChars: Int = 6_000, maxItems: Int = Int.MAX_VALUE): List<List<String>> {
     val batches = mutableListOf<MutableList<String>>()
     var chars = 0
     texts.forEach { text ->

@@ -306,6 +306,8 @@ fun ThreadDetailScreen(
             commentStates[post.id]?.visibleComments?.let { post.copy(comments = it) } ?: post
         }
     }
+    // Before the posts are handed over, so novel mode never starts a translation.
+    LaunchedEffect(novelActive) { aiViewModel.setPaused(novelActive) }
     LaunchedEffect(summaryPosts) { aiViewModel.onPostsLoaded(summaryPosts) }
     // The list keeps its first visible item, so a card inserted above a reader still at the top
     // would stay out of sight; show it there instead. Readers further down do not move.

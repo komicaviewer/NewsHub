@@ -113,6 +113,31 @@ class TranslatorTest {
         throw AssertionError()
     }
 
+    /** Two of these fill a request. */
+    private fun long(n: Int) = "t$n".padEnd(3_000, '.')
+
+    @Test
+    fun batches_fillsARequestByCharsWhateverTheCount() {
+        assertEquals(1, batches((1..500).map { "t$it" }).size)
+        assertEquals(2, batches(listOf("a".repeat(4_000), "b".repeat(4_000))).size)
+    }
+
+    @Test
+    fun translate_reportsCacheHitsThenEachBatch() = runTest {
+        cache.translations[key("a")] = "甲"
+        val texts = (1..3).map(::long)
+        server.enqueue(chatReply("""{"1":"譯1","2":"譯2"}"""))
+        server.enqueue(chatReply("""{"1":"譯3"}"""))
+        val parts = mutableListOf<Map<String, String>>()
+
+        translator.translate("s", listOf("a") + texts) { parts += it }
+
+        assertEquals(
+            listOf(mapOf("a" to "甲"), mapOf(long(1) to "譯1", long(2) to "譯2"), mapOf(long(3) to "譯3")),
+            parts,
+        )
+    }
+
     @Test
     fun batches_splitsByCountAndLength() {
         assertEquals(listOf(listOf("a", "b"), listOf("c")), batches(listOf("a", "b", "c"), maxItems = 2))
@@ -122,7 +147,7 @@ class TranslatorTest {
 
     @Test
     fun batches_oversizedTextAlone() {
-        val big = "a".repeat(5000)
+        val big = "a".repeat(25_000)
 
         assertEquals(listOf(listOf("x"), listOf(big), listOf("y")), batches(listOf("x", big, "y")))
     }
@@ -193,42 +218,38 @@ class TranslatorTest {
 
     @Test
     fun translate_keepsCompletedBatchesWhenLaterBatchFails() = runTest {
-        val texts = (1..31).map { "t$it" }
-        val reply = JsonObject().apply { (1..30).forEach { addProperty("$it", "譯$it") } }
-        server.enqueue(chatReply(reply.toString()))
+        val texts = (1..3).map(::long)
+        server.enqueue(chatReply("""{"1":"譯1","2":"譯2"}"""))
         server.enqueue(MockResponse().setResponseCode(500))
 
         assertEquals(AiError.Http(500), errorOf { translator.translate("s", texts) })
-        assertEquals(30, cache.translations.size)
+        assertEquals(2, cache.translations.size)
 
-        server.enqueue(chatReply("""{"1":"譯31"}"""))
-        assertEquals(31, translator.translate("s", texts).size)
+        server.enqueue(chatReply("""{"1":"譯3"}"""))
+        assertEquals(3, translator.translate("s", texts).size)
         assertEquals(3, server.requestCount)
     }
 
     @Test
     fun translate_skipsPoisonBatchAndContinues() = runTest {
-        val texts = (1..61).map { "t$it" }
-        fun reply(range: IntRange) = chatReply(
-            JsonObject().apply { range.forEachIndexed { i, n -> addProperty("${i + 1}", "譯$n") } }.toString(),
-        )
-        server.enqueue(reply(1..30))
+        val texts = (1..5).map(::long)
+        server.enqueue(chatReply("""{"1":"譯1","2":"譯2"}"""))
         server.enqueue(chatReply("抱歉，我無法翻譯"))
-        server.enqueue(reply(61..61))
+        server.enqueue(chatReply("""{"1":"譯5"}"""))
 
         val result = translator.translate("s", texts)
 
-        assertEquals((1..30).map { "t$it" } + "t61", result.keys.toList())
+        assertEquals(listOf(long(1), long(2), long(5)), result.keys.toList())
         assertEquals(3, server.requestCount)
     }
 
     @Test
     fun translate_rejectedBatchIsSkipped() = runTest {
-        val texts = (1..31).map { "t$it" }
+        val texts = (1..3).map(::long)
         server.enqueue(MockResponse().setResponseCode(413))
-        server.enqueue(chatReply("""{"1":"譯31"}"""))
+        server.enqueue(chatReply("""{"1":"譯3"}"""))
 
-        assertEquals(mapOf("t31" to "譯31"), translator.translate("s", texts))
+        assertEquals(mapOf(long(3) to "譯3"), translator.translate("s", texts))
     }
 
     @Test
@@ -242,7 +263,7 @@ class TranslatorTest {
 
     @Test
     fun translate_throwsWhenEveryBatchIsPoison() = runTest {
-        val texts = (1..31).map { "t$it" }
+        val texts = (1..3).map(::long)
         server.enqueue(chatReply("not json"))
         server.enqueue(MockResponse().setResponseCode(400))
 

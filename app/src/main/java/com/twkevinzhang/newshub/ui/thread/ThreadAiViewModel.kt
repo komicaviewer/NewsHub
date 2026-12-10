@@ -55,7 +55,7 @@ sealed interface SummaryUi {
     data class Failed(val error: AiError) : SummaryUi
 }
 
-/** Translates the thread's title, posts and comments as they come into view, and summarizes on request. */
+/** Translates everything loaded of the thread, what is in view first, and summarizes on request. */
 @HiltViewModel
 class ThreadAiViewModel internal constructor(
     private val sourceId: String,
@@ -63,7 +63,10 @@ class ThreadAiViewModel internal constructor(
     preferences: Flow<Map<String, SourceAiPreference>>,
     threadToggle: Flow<Boolean?>,
     private val saveThreadToggle: suspend (Boolean) -> Unit,
-    private val translate: suspend (texts: List<String>) -> Map<String, String>,
+    private val translate: suspend (
+        texts: List<String>,
+        onPartial: (Map<String, String>) -> Unit,
+    ) -> Map<String, String>,
     cachedSummary: Flow<AiSummary?>,
     private val requestSummary: suspend (posts: List<Post>) -> Unit,
 ) : ViewModel() {
@@ -90,7 +93,7 @@ class ThreadAiViewModel internal constructor(
         preferences = preferenceStore.sourceAiPreferences,
         threadToggle = cache.observeThreadTranslate(thread.sourceKey, thread.threadId).nullOnFailure("thread toggle"),
         saveThreadToggle = { enabled -> cache.setThreadTranslate(thread.sourceKey, thread.threadId, enabled) },
-        translate = { texts -> translator.translate(thread.sourceKey, texts) },
+        translate = { texts, onPartial -> translator.translate(thread.sourceKey, texts, onPartial) },
         cachedSummary = cache.observeSummary(thread.sourceKey, thread.threadId),
         requestSummary = { posts -> summarizer.summarize(thread.sourceKey, thread.threadId, posts) },
     )
@@ -146,6 +149,8 @@ class ThreadAiViewModel internal constructor(
 
     // Main-thread state.
     private var lastVisible: List<String> = emptyList()
+    private var loadedTexts: List<String> = emptyList()
+    private var paused = false
     private val pending = LinkedHashSet<String>()
     private val failed = LinkedHashSet<String>()
     private val requested = HashSet<String>()
@@ -155,7 +160,7 @@ class ThreadAiViewModel internal constructor(
     /** Bumped by [turnOff]: failures of requests sent before it are not reported. */
     private var offCount = 0
 
-    private val active get() = config.value != null && translateOn.value
+    private val active get() = config.value != null && translateOn.value && !paused
 
     init {
         // Other credentials or model, or none: earlier results and failures no longer apply.
@@ -172,6 +177,16 @@ class ThreadAiViewModel internal constructor(
     fun onPostsLoaded(posts: List<Post>) {
         loadedPosts = posts
         loadedCount.value = summaryReplyCount(posts)
+        loadedTexts = posts
+            .flatMap { post -> listOf(post.content) + post.comments.map { it.content } }
+            .flatMap { paragraphs -> paragraphs.textBlocks().map { it.text } }
+        queue(emptyList())
+    }
+
+    /** While paused nothing is sent: novel mode shows only originals. */
+    fun setPaused(paused: Boolean) {
+        this.paused = paused
+        if (!paused) queue(lastVisible)
     }
 
     /** Only from a tap: on the offer, a stale summary, or a failure. */
@@ -250,7 +265,7 @@ class ThreadAiViewModel internal constructor(
 
     private fun queue(texts: List<String>) {
         if (!active) return
-        texts.filterNot { it in requested || it in failed || it in results.value }.forEach(pending::add)
+        (texts + loadedTexts).filterNot { it in requested || it in failed || it in results.value }.forEach(pending::add)
         if (pending.isEmpty() || _error.value != null || batchTimer?.isActive == true) return
         batchTimer = viewModelScope.launch(session) {
             delay(BATCH_WINDOW_MILLIS)
@@ -260,7 +275,9 @@ class ThreadAiViewModel internal constructor(
 
     private fun send() {
         if (_error.value != null || !active || pending.isEmpty()) return
-        val texts = pending.toList()
+        // What is on screen goes first, in screen order.
+        val onScreen = lastVisible.withIndex().associate { (index, text) -> text to index }
+        val texts = pending.sortedBy { onScreen[it] ?: onScreen.size }
         pending.clear()
         requested += texts
         val sentAfter = offCount
@@ -268,15 +285,18 @@ class ThreadAiViewModel internal constructor(
         inFlight.update { it + 1 }
         viewModelScope.launch(session) {
             try {
-                val translated = translate(texts)
-                results.update { it + translated }
+                val show = { part: Map<String, String> -> if (sentIn === session) results.update { it + part } }
+                val translated = translate(texts) { show(it) }
+                show(translated)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                requested -= texts.toSet()
+                // What arrived before the failure stays; only the rest is sent again.
+                val missing = texts.filterNot { it in results.value }
+                requested -= missing.toSet()
                 // Turned off meanwhile: nothing to report; turning it on again re-sends.
                 if (sentAfter != offCount || !active) return@launch
-                failed += texts
+                failed += missing
                 if (_error.value == null) _error.value = e as? AiError ?: AiError.BadResponse.also { log("translate", e) }
             } finally {
                 // A reset already zeroed the count for requests of an earlier session.

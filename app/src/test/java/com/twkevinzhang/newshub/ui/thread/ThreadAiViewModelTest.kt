@@ -37,6 +37,7 @@ class ThreadAiViewModelTest {
     private val calls = mutableListOf<List<String>>()
     private var failure: Exception? = null
     private var gate: CompletableDeferred<Unit>? = null
+    private var partial = emptyMap<String, String>()
     private var saveFails = false
     private val cachedSummary = MutableStateFlow<AiSummary?>(null)
     private var summaryFlow: kotlinx.coroutines.flow.Flow<AiSummary?> = cachedSummary
@@ -59,8 +60,9 @@ class ThreadAiViewModelTest {
             if (saveFails) throw IllegalStateException("FOREIGN KEY constraint failed")
             stored.value = enabled
         },
-        translate = { texts ->
+        translate = { texts, onPartial ->
             calls += texts
+            if (partial.isNotEmpty()) onPartial(partial)
             gate?.await()
             failure?.let { throw it }
             texts.associateWith { if (it == "same") " same " else "譯$it" }
@@ -443,5 +445,69 @@ class ThreadAiViewModelTest {
 
         assertEquals(mapOf("a" to "譯a"), viewModel.translation.value?.byText)
         assertNull(viewModel.title.value)
+    }
+
+    @Test
+    fun onPostsLoaded_translatesEveryLoadedPostAndComment_visibleFirst() = runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.onPostsLoaded(thread(replies = 2, commentsOnFirst = 1))
+        viewModel.onVisible("t", listOf(listOf(Paragraph.Text("p2"))))
+        advanceUntilIdle()
+
+        assertEquals(listOf(listOf("t", "p2", "p0", "c", "p1")), calls)
+
+        viewModel.onPostsLoaded(thread(replies = 3, commentsOnFirst = 1))
+        advanceUntilIdle()
+        assertEquals(listOf("p3"), calls.last())
+    }
+
+    @Test
+    fun onPostsLoaded_whileOff_sendsNothingUntilTurnedOn() = runTest(dispatcher) {
+        stored.value = false
+        val viewModel = viewModel()
+
+        viewModel.onPostsLoaded(thread(replies = 1))
+        advanceUntilIdle()
+        assertTrue(calls.isEmpty())
+
+        viewModel.toggle()
+        advanceUntilIdle()
+        assertEquals(listOf(listOf("p0", "p1")), calls)
+    }
+
+    @Test
+    fun paused_sendsNothingUntilResumed() = runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.setPaused(true)
+        viewModel.onPostsLoaded(thread(replies = 1))
+        advanceUntilIdle()
+        assertTrue(calls.isEmpty())
+
+        viewModel.setPaused(false)
+        advanceUntilIdle()
+        assertEquals(listOf(listOf("p0", "p1")), calls)
+    }
+
+    @Test
+    fun partialResults_showBeforeTheCallEnds_andSurviveItsFailure() = runTest(dispatcher) {
+        gate = CompletableDeferred()
+        partial = mapOf("p0" to "譯p0")
+        failure = AiError.Http(500)
+        val viewModel = viewModel()
+
+        viewModel.onPostsLoaded(thread(replies = 1))
+        advanceUntilIdle()
+        assertEquals(partial, viewModel.translation.value?.byText)
+
+        gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(AiError.Http(500), viewModel.error.value)
+        failure = null
+        partial = emptyMap()
+        viewModel.retry()
+        advanceUntilIdle()
+        assertEquals(listOf("p1"), calls.last())
     }
 }
