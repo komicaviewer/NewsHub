@@ -2,6 +2,7 @@ package com.twkevinzhang.newshub.ui.component.gallery
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.layout.ContentScale
 import org.junit.Test
 import com.twkevinzhang.extension_api.model.Paragraph
 import com.twkevinzhang.extension_api.model.RichTextRun
@@ -90,5 +91,11 @@ class PostGalleryTest {
     fun galleryChrome_videoPageKeepsTopBarAndLeavesPlayerControlsUncovered() {
         assertEquals(GalleryChrome(showTopBar = true, showBottomPanel = false), galleryChrome(true, isVideoPage = true))
         assertEquals(GalleryChrome(showTopBar = true, showBottomPanel = false), galleryChrome(false, isVideoPage = true))
+    }
+
+    @Test
+    fun galleryContentScale_keepsSmallImagesUnlessSourceOptsIntoUpscale() {
+        assertEquals(ContentScale.Inside, galleryContentScale(upscaleSmallImages = false))
+        assertEquals(ContentScale.Fit, galleryContentScale(upscaleSmallImages = true))
     }
 }

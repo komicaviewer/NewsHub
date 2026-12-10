@@ -2,6 +2,7 @@ package com.twkevinzhang.newshub.ui.boards
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -45,10 +47,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +71,7 @@ import com.twkevinzhang.extension_api.Source
 import com.twkevinzhang.extension_api.SourceFailure
 import com.twkevinzhang.extension_api.SourceFailureCode
 import com.twkevinzhang.extension_api.model.Board
+import com.twkevinzhang.newshub.data.SourceAiPreference
 import com.twkevinzhang.newshub.ui.component.TitleMediumText
 import com.twkevinzhang.newshub.ui.component.appClickable
 import com.twkevinzhang.newshub.ui.component.openExternalLink
@@ -78,14 +84,33 @@ fun BoardsScreen(
     onNavigateToGroupDetail: (sourceId: String) -> Unit,
     onLoginClick: (sourceId: String) -> Unit = {},
     onLogoutClick: (sourceId: String) -> Unit = {},
+    focusSourceId: String? = null,
     viewModel: BoardsViewModel = hiltViewModel(),
 ) {
     val sources by viewModel.sources.collectAsStateWithLifecycle()
     val collections by viewModel.collections.collectAsStateWithLifecycle(emptyList())
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val authStates by viewModel.authStates.collectAsStateWithLifecycle()
+    val gridState = rememberLazyGridState()
+    var userHasScrolled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(gridState) {
+        gridState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) userHasScrolled = true
+        }
+    }
+    // Sections above the target grow as their boards arrive, so the target header is re-pinned on
+    // every list change until the user takes over scrolling. requestScrollToItem applies before the
+    // grid is measured, so the top of the list is never drawn first.
+    DisposableEffect(focusSourceId, sources) {
+        if (!userHasScrolled && focusSourceId != null) {
+            sourceHeaderIndex(sources, focusSourceId)?.let { gridState.requestScrollToItem(it) }
+        }
+        onDispose {}
+    }
     val quarantinedExtensionCount by viewModel.quarantinedExtensionCount.collectAsStateWithLifecycle()
     val imageOverrides by viewModel.imageOverrides.collectAsStateWithLifecycle()
+    val aiEnabled by viewModel.aiEnabled.collectAsStateWithLifecycle()
+    val aiPreferences by viewModel.aiPreferences.collectAsStateWithLifecycle()
     var imageSettingsSourceId by remember { mutableStateOf<String?>(null) }
     val uriHandler = LocalUriHandler.current
     val coroutineScope = rememberCoroutineScope()
@@ -109,6 +134,10 @@ fun BoardsScreen(
             source = source,
             overrides = imageOverrides[source.id],
             onSelect = { scope, quality -> viewModel.setImageOverride(source.id, scope, quality) },
+            onGalleryUpscaleChange = { enabled -> viewModel.setGalleryUpscale(source.id, enabled) },
+            aiPreference = if (aiEnabled) aiPreferences[source.id] ?: SourceAiPreference() else null,
+            onListTranslateChange = { enabled -> viewModel.setListTranslate(source.id, enabled) },
+            onTranslationDisplayChange = { display -> viewModel.setTranslationDisplay(source.id, display) },
             onDismiss = { imageSettingsSourceId = null },
         )
     }
@@ -150,6 +179,7 @@ fun BoardsScreen(
             ) {
                 val columns = if (maxWidth >= 600.dp) 3 else 2
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Fixed(columns),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -166,11 +196,13 @@ fun BoardsScreen(
                             SourceHeader(
                                 source = source,
                                 authState = authStates[source.id] ?: AuthState.Unknown,
+                                aiEnabled = aiEnabled,
                                 onOpenImageSettings = { imageSettingsSourceId = source.id },
                                 onLoginClick = onLoginClick,
                                 onLogoutClick = onLogoutClick,
                             )
                         }
+                        // sourceHeaderIndex counts these rows; keep both in step.
                         when (val loadState = group.loadState) {
                             SourceBoardState.Loading -> item(
                                 key = "loading:${source.id}",
@@ -343,6 +375,17 @@ internal fun buildBoardGroupItems(boards: List<Board>): List<BoardGroupItem> =
     boards.take(5).map(BoardGroupItem::BoardCard) +
         if (boards.size > 5) listOf(BoardGroupItem.More) else emptyList()
 
+/** Grid position of a Source's section header, or null when that Source is not listed. */
+internal fun sourceHeaderIndex(sources: List<SourceWithBoards>, sourceId: String): Int? {
+    var index = 0
+    sources.forEach { group ->
+        if (group.source.id == sourceId) return index
+        val statusRows = if (group.loadState is SourceBoardState.Ready) 0 else 1
+        index += 1 + statusRows + buildBoardGroupItems(group.boards).size
+    }
+    return null
+}
+
 internal fun boardsEmptyStateMessage(quarantinedExtensionCount: Int): String = when {
     quarantinedExtensionCount > 0 -> "已安裝的 Extension 無法通過安全驗證"
     else -> "尚未安裝任何 Extension"
@@ -375,6 +418,7 @@ private fun SourceBoardLoginRequired(onLogin: () -> Unit) {
 private fun SourceHeader(
     source: Source,
     authState: AuthState,
+    aiEnabled: Boolean,
     onOpenImageSettings: () -> Unit,
     onLoginClick: (String) -> Unit,
     onLogoutClick: (String) -> Unit,
@@ -404,7 +448,7 @@ private fun SourceHeader(
                 TitleMediumText(text = source.name)
             }
             IconButton(onClick = onOpenImageSettings) {
-                Icon(Icons.Outlined.Settings, contentDescription = "${source.name} 圖片設定")
+                Icon(Icons.Outlined.Settings, contentDescription = if (aiEnabled) "${source.name} 設定" else "${source.name} 圖片設定")
             }
         }
         if (source is AuthenticatedSource) {

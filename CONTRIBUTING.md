@@ -129,6 +129,7 @@ Navigation lives in `AppScreen.kt` + `AppNavigation.kt`. Bottom nav routes:
 | `reading_history` | ReadingHistoryScreen | ReadingHistoryViewModel |
 | `saved_posts` | SavedPostsScreen | SavedPostsViewModel |
 | `saved_post_detail` | SavedPostDetailScreen | SavedPostDetailViewModel |
+| `ai_settings` | AiSettingsScreen | AiSettingsViewModel |
 
 Sub-screens (pushed on stack):
 - `BoardPickerScreen` — paged, cross-source board search grouped by source, with source-owned
@@ -155,7 +156,7 @@ release procedure is documented in the `komicaviewer/extensions-source` README.
 
 ## data Module — Room DB Schema
 
-`CollectionDatabase` version 10. Identity-bearing tables use canonical
+`CollectionDatabase` version 11. Identity-bearing tables use canonical
 `sourceKey`, never a naked Source ID:
 
 | Table | Entity | Purpose |
@@ -167,6 +168,11 @@ release procedure is documented in the `komicaviewer/extensions-source` README.
 | `saved_posts` | `SavedPostEntity` | Bookmarked threads with contained opaque asset references |
 | `post_read_states` | `PostReadEntity` | Posts that entered the read viewport, keyed by Source identity + thread + post |
 | `thread_novel_modes` | `ThreadNovelModeEntity` | Threads the user switched to the novel reader, keyed by Source identity + thread |
+| `ai_translations` | `AiTranslationEntity` | Cached translations keyed by Source identity + text hash + language |
+| `ai_summaries` | `AiSummaryEntity` | Cached thread summaries |
+| `ai_thread_translations` | `AiThreadTranslationEntity` | Per-thread translation switch |
+
+AI calls go through `app/.../ai/` (`AiClient`, `Translator`, `Summarizer`) to the OpenAI-compatible service the user configures.
 
 `ReadingHistoryEntity` and `SavedPostEntity` both mirror `ThreadSummary` fields. `previewContent` stored as JSON via `ParagraphListConverter` (Gson). Both expose `toThreadSummary()` for direct use with `ThreadSummaryCard`.
 

@@ -32,10 +32,13 @@ import com.twkevinzhang.extension_api.model.BoardPageRequest
 import com.twkevinzhang.extension_loader.ExtensionLoader
 import com.twkevinzhang.extension_loader.ExtensionManager
 import com.twkevinzhang.extension_api.ImageQuality
+import com.twkevinzhang.newshub.ai.AiConfigStore
 import com.twkevinzhang.newshub.auth.SourceSessionManager
 import com.twkevinzhang.newshub.data.ImageScope
 import com.twkevinzhang.newshub.data.PreferenceStore
+import com.twkevinzhang.newshub.data.SourceAiPreference
 import com.twkevinzhang.newshub.data.SourceImageOverrides
+import com.twkevinzhang.newshub.data.TranslationDisplay
 import javax.inject.Inject
 
 sealed interface SourceBoardState {
@@ -71,6 +74,7 @@ class BoardsViewModel @Inject constructor(
     private val sessionManager: SourceSessionManager,
     private val catalogCache: BoardCatalogCache,
     private val preferenceStore: PreferenceStore,
+    aiConfigStore: AiConfigStore,
 ) : ViewModel() {
 
     val imageOverrides: StateFlow<Map<String, SourceImageOverrides>> = preferenceStore.sourceImageOverrides
@@ -78,6 +82,25 @@ class BoardsViewModel @Inject constructor(
 
     fun setImageOverride(sourceId: String, scope: ImageScope, quality: ImageQuality?) {
         viewModelScope.launch { preferenceStore.setSourceImageOverride(sourceId, scope, quality) }
+    }
+
+    fun setGalleryUpscale(sourceId: String, enabled: Boolean) {
+        viewModelScope.launch { preferenceStore.setGalleryUpscale(sourceId, enabled) }
+    }
+
+    val aiEnabled: StateFlow<Boolean> = aiConfigStore.config
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), aiConfigStore.config.value != null)
+
+    val aiPreferences: StateFlow<Map<String, SourceAiPreference>> = preferenceStore.sourceAiPreferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun setListTranslate(sourceId: String, enabled: Boolean) {
+        viewModelScope.launch { preferenceStore.setListTranslate(sourceId, enabled) }
+    }
+
+    fun setTranslationDisplay(sourceId: String, display: TranslationDisplay) {
+        viewModelScope.launch { preferenceStore.setTranslationDisplay(sourceId, display) }
     }
 
     val authStates: StateFlow<Map<String, AuthState>> = sessionManager.states

@@ -15,8 +15,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PostReadEntity::class,
         SourceIdentityEntity::class,
         ThreadNovelModeEntity::class,
+        AiTranslationEntity::class,
+        AiSummaryEntity::class,
+        AiThreadTranslationEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 @TypeConverters(ParagraphListConverter::class, SourceResolutionConverter::class)
@@ -27,6 +30,7 @@ abstract class CollectionDatabase : RoomDatabase() {
     abstract fun postReadDao(): PostReadDao
     abstract fun sourceIdentityDao(): SourceIdentityDao
     abstract fun threadNovelModeDao(): ThreadNovelModeDao
+    abstract fun aiDao(): AiDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -217,6 +221,63 @@ abstract class CollectionDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_translations` (
+                        `sourceKey` TEXT NOT NULL,
+                        `textHash` TEXT NOT NULL,
+                        `targetLang` TEXT NOT NULL,
+                        `translated` TEXT NOT NULL,
+                        `lastUsedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`sourceKey`, `textHash`, `targetLang`),
+                        FOREIGN KEY(`sourceKey`) REFERENCES `source_identities`(`sourceKey`)
+                            ON UPDATE CASCADE ON DELETE RESTRICT
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ai_translations_sourceKey` " +
+                        "ON `ai_translations` (`sourceKey`)",
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_summaries` (
+                        `sourceKey` TEXT NOT NULL,
+                        `threadId` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `coveredCount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`sourceKey`, `threadId`),
+                        FOREIGN KEY(`sourceKey`) REFERENCES `source_identities`(`sourceKey`)
+                            ON UPDATE CASCADE ON DELETE RESTRICT
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ai_summaries_sourceKey` " +
+                        "ON `ai_summaries` (`sourceKey`)",
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_thread_translations` (
+                        `sourceKey` TEXT NOT NULL,
+                        `threadId` TEXT NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        PRIMARY KEY(`sourceKey`, `threadId`),
+                        FOREIGN KEY(`sourceKey`) REFERENCES `source_identities`(`sourceKey`)
+                            ON UPDATE CASCADE ON DELETE RESTRICT
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ai_thread_translations_sourceKey` " +
+                        "ON `ai_thread_translations` (`sourceKey`)",
+                )
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_4,
@@ -226,6 +287,7 @@ abstract class CollectionDatabase : RoomDatabase() {
             MIGRATION_7_8,
             MIGRATION_8_9,
             MIGRATION_9_10,
+            MIGRATION_10_11,
         )
     }
 }
