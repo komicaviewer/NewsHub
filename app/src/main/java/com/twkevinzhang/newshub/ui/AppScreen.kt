@@ -93,6 +93,7 @@ import com.twkevinzhang.newshub.ui.navigation.NavItems
 import com.twkevinzhang.newshub.ui.navigation.mainNavItems
 import com.twkevinzhang.newshub.ui.savedposts.SavedPostDetailScreen
 import com.twkevinzhang.newshub.ui.savedposts.SavedPostsScreen
+import com.twkevinzhang.newshub.ui.settings.AiSettingsScreen
 import com.twkevinzhang.newshub.ui.settings.SettingsScreen
 import com.twkevinzhang.newshub.ui.settings.ReadingPreferencesScreen
 import com.twkevinzhang.newshub.ui.theme.NewshubTheme
@@ -610,12 +611,18 @@ fun bindAppScreen(navController: NavHostController = rememberNavController()) {
                                     onNavigateToReadingPreferences = {
                                         navController.navigate("reading_preferences")
                                     },
+                                    onNavigateToAiSettings = { navController.navigate("ai_settings") },
                                 )
                             }
                         }
                         composable("reading_preferences") {
                             BottomBarPaddedContent(bottomOverlayHeight) {
                                 ReadingPreferencesScreen(onNavigateUp = { navController.navigateUp() })
+                            }
+                        }
+                        composable("ai_settings") {
+                            BottomBarPaddedContent(bottomOverlayHeight) {
+                                AiSettingsScreen(onNavigateUp = { navController.navigateUp() })
                             }
                         }
                         composable("reading_history") {
