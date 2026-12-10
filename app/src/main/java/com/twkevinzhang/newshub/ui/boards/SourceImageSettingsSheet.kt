@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ internal fun SourceImageSettingsSheet(
     source: Source,
     overrides: SourceImageOverrides?,
     onSelect: (ImageScope, ImageQuality?) -> Unit,
+    onGalleryUpscaleChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -56,6 +59,22 @@ internal fun SourceImageSettingsSheet(
                 selected = overrides?.detail,
                 onSelect = onSelect,
             )
+            val upscale = overrides?.upscaleSmallGalleryImages ?: false
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .toggleable(value = upscale, role = Role.Switch, onValueChange = onGalleryUpscaleChange)
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "小圖放大至螢幕",
+                    style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(checked = upscale, onCheckedChange = null)
+            }
         }
     }
 }

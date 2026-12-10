@@ -110,6 +110,12 @@ class ThreadDetailViewModel @Inject constructor(
             source?.resolveImageQuality(ImageScope.DETAIL, overrides[source.id]) == ImageQuality.ORIGINAL
         }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** Whether this thread's Source lets the media viewer enlarge images smaller than the screen. */
+    val upscaleSmallGalleryImages: StateFlow<Boolean> =
+        combine(imageSource, preferenceStore.sourceImageOverrides) { source, overrides ->
+            source?.let { overrides[it.id]?.upscaleSmallGalleryImages } ?: false
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val replyDisplayMode: StateFlow<ReplyDisplayMode> = preferenceStore.observable
         .map { it.readingPreferences.replyDisplayMode }
         .stateIn(
