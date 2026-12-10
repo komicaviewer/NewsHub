@@ -73,8 +73,12 @@ class TimelineTranslationViewModel internal constructor(
             if (config == null || preferences == null) return@combine emptyMap()
             cards.mapNotNull { (key, card) ->
                 val preference = preferences[card.sourceId]?.takeIf { it.translateList } ?: return@mapNotNull null
-                val title = card.title?.let { results[key.first to it] }
-                val preview = card.preview?.let { results[key.first to it] }
+                // Names and the like come back unchanged; showing them again only repeats the line.
+                fun translated(original: String?) = original
+                    ?.let { results[key.first to it] }
+                    ?.takeIf { it.trim() != original.trim() }
+                val title = translated(card.title)
+                val preview = translated(card.preview)
                 if (title == null && preview == null) null else key to CardTranslation(title, preview, preference.display)
             }.toMap()
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())

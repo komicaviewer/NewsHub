@@ -113,10 +113,19 @@ class ThreadAiViewModel internal constructor(
     private val _error = MutableStateFlow<AiError?>(null)
     val error: StateFlow<AiError?> = _error.asStateFlow()
 
+    private val inFlight = MutableStateFlow(0)
+
+    /** True while a translation the user is waiting for is on its way. */
+    val translating: StateFlow<Boolean> = combine(config, translateOn, inFlight) { config, on, count ->
+        config != null && on && count > 0
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val translation: StateFlow<PostTranslation?> =
         combine(config, translateOn, this.preferences, results) { config, on, preferences, results ->
             if (config == null || !on) return@combine null
-            PostTranslation(results, preferences[sourceId]?.display ?: TranslationDisplay.REPLACE)
+            // Names and the like come back unchanged; showing them again only repeats the line.
+            val changed = results.filter { (original, translated) -> translated.trim() != original.trim() }
+            PostTranslation(changed, preferences[sourceId]?.display ?: TranslationDisplay.REPLACE)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val title: StateFlow<String?> = combine(translation, titleText) { translation, title ->
@@ -255,6 +264,8 @@ class ThreadAiViewModel internal constructor(
         pending.clear()
         requested += texts
         val sentAfter = offCount
+        val sentIn = session
+        inFlight.update { it + 1 }
         viewModelScope.launch(session) {
             try {
                 val translated = translate(texts)
@@ -267,6 +278,9 @@ class ThreadAiViewModel internal constructor(
                 if (sentAfter != offCount || !active) return@launch
                 failed += texts
                 if (_error.value == null) _error.value = e as? AiError ?: AiError.BadResponse.also { log("translate", e) }
+            } finally {
+                // A reset already zeroed the count for requests of an earlier session.
+                if (sentIn === session) inFlight.update { it - 1 }
             }
         }
     }
@@ -278,6 +292,7 @@ class ThreadAiViewModel internal constructor(
         pending.clear()
         failed.clear()
         requested.clear()
+        inFlight.value = 0
         results.value = emptyMap()
         _error.value = null
         summaryJob?.cancel()

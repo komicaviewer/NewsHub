@@ -63,7 +63,7 @@ class ThreadAiViewModelTest {
             calls += texts
             gate?.await()
             failure?.let { throw it }
-            texts.associateWith { "譯$it" }
+            texts.associateWith { if (it == "same") " same " else "譯$it" }
         },
         cachedSummary = summaryFlow,
         requestSummary = { posts ->
@@ -398,5 +398,50 @@ class ThreadAiViewModelTest {
         config.value = AiConfig("https://b.test", "t", "m")
         advanceUntilIdle()
         assertEquals(SummaryUi.Offer, viewModel.summary.value)
+    }
+
+    @Test
+    fun translating_trueOnlyWhileARequestIsInFlight() = runTest(dispatcher) {
+        gate = CompletableDeferred()
+        val viewModel = viewModel()
+        assertFalse(viewModel.translating.value)
+
+        viewModel.onVisible(null, listOf(post))
+        advanceUntilIdle()
+        assertTrue(viewModel.translating.value)
+
+        gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(viewModel.translating.value)
+    }
+
+    @Test
+    fun translating_falseAfterTurnOffAndConfigChange() = runTest(dispatcher) {
+        gate = CompletableDeferred()
+        val viewModel = viewModel()
+        viewModel.onVisible(null, listOf(post))
+        advanceUntilIdle()
+
+        viewModel.turnOff()
+        runCurrent()
+        assertFalse(viewModel.translating.value)
+
+        config.value = AiConfig("https://b.test", "t", "m")
+        viewModel.toggle()
+        advanceUntilIdle()
+        gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(viewModel.translating.value)
+    }
+
+    @Test
+    fun translationSameAsOriginal_isNotShown() = runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.onVisible("same", listOf(listOf(Paragraph.Text("a"))))
+        advanceUntilIdle()
+
+        assertEquals(mapOf("a" to "譯a"), viewModel.translation.value?.byText)
+        assertNull(viewModel.title.value)
     }
 }

@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -162,6 +165,7 @@ internal fun ThreadTranslationAction(viewModel: ThreadAiViewModel, onOpenAiSetti
     val enabled by viewModel.aiEnabled.collectAsStateWithLifecycle()
     val on by viewModel.translateOn.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val translating by viewModel.translating.collectAsStateWithLifecycle()
     if (!enabled) return
     error?.let {
         TranslationErrorButton(
@@ -173,7 +177,10 @@ internal fun ThreadTranslationAction(viewModel: ThreadAiViewModel, onOpenAiSetti
         return
     }
     IconToggleButton(checked = on, onCheckedChange = { viewModel.toggle() }) {
-        Icon(imageVector = Icons.Outlined.Translate, contentDescription = "翻譯")
+        Box(contentAlignment = Alignment.Center) {
+            Icon(imageVector = Icons.Outlined.Translate, contentDescription = "翻譯")
+            if (translating) CircularProgressIndicator(Modifier.size(36.dp), strokeWidth = 2.dp)
+        }
     }
 }
 

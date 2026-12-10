@@ -41,7 +41,7 @@ class TimelineTranslationViewModelTest {
     private fun TestScope.viewModel() = TimelineTranslationViewModel(config, preferences) { sourceKey, texts ->
         calls += sourceKey to texts
         failure?.let { throw it }
-        texts.associateWith { "譯$it" }
+        texts.associateWith { if (it == "same") " same " else "譯$it" }
     }.also { runCurrent() }
 
     private fun card(id: String, title: String = "title$id", preview: String? = "body$id", sourceId: String = "s") =
@@ -184,7 +184,7 @@ class TimelineTranslationViewModelTest {
         val loading = MutableStateFlow<Map<String, SourceAiPreference>?>(null)
         val viewModel = TimelineTranslationViewModel(config, loading) { sourceKey, texts ->
             calls += sourceKey to texts
-            texts.associateWith { "譯$it" }
+            texts.associateWith { if (it == "same") " same " else "譯$it" }
         }
         viewModel.onCardVisible("k", card("1", preview = null))
         advanceUntilIdle()
@@ -194,5 +194,20 @@ class TimelineTranslationViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf("k" to listOf("title1")), calls)
         assertEquals(CardTranslation("譯title1", null, TranslationDisplay.REPLACE), viewModel.translations.value["k" to "1"])
+    }
+
+    @Test
+    fun translationSameAsOriginal_isNotShown() = runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.onCardVisible("k", card("1", title = "same"))
+        viewModel.onCardVisible("k", card("2", title = "same", preview = null))
+        advanceUntilIdle()
+
+        assertEquals(
+            CardTranslation(null, "譯body1", TranslationDisplay.REPLACE),
+            viewModel.translations.value["k" to "1"],
+        )
+        assertNull(viewModel.translations.value["k" to "2"])
     }
 }
