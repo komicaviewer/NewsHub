@@ -109,4 +109,14 @@ class SummarizerTest {
         assertEquals(0, server.requestCount)
         assertTrue(cache.summaries.isEmpty())
     }
+
+    @Test
+    fun summarize_saveFailureIsStorageError() = runTest {
+        cache.writeFailure = IllegalStateException("disk full")
+        server.enqueue(chatReply("重點"))
+
+        val error = runCatching { summarizer().summarize("s", "t", listOf(post(1))) }.exceptionOrNull()
+
+        assertEquals(AiError.Storage, error)
+    }
 }

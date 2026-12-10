@@ -6,6 +6,7 @@ import com.twkevinzhang.data.AiCacheRepository
 import com.twkevinzhang.data.AiSummary
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -25,23 +26,29 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
-/** In-memory cache; keys ignore the language, which the app fixes. */
+/** In-memory cache; translations are keyed by (sourceKey, lang, hash). */
 internal class FakeAiCacheRepository : AiCacheRepository {
-    val translations = mutableMapOf<Pair<String, String>, String>()
+    val translations = mutableMapOf<Triple<String, String, String>, String>()
     val summaries = mutableMapOf<Pair<String, String>, AiSummary>()
     val purges = mutableListOf<Long>()
+    var readFailure: Exception? = null
+    var writeFailure: Exception? = null
 
-    override suspend fun translations(sourceKey: String, hashes: List<String>, lang: String) =
-        hashes.mapNotNull { hash -> translations[sourceKey to hash]?.let { hash to it } }.toMap()
+    override suspend fun translations(sourceKey: String, hashes: List<String>, lang: String): Map<String, String> {
+        readFailure?.let { throw it }
+        return hashes.mapNotNull { hash -> translations[Triple(sourceKey, lang, hash)]?.let { hash to it } }.toMap()
+    }
 
     override suspend fun saveTranslations(sourceKey: String, lang: String, byHash: Map<String, String>) {
-        byHash.forEach { (hash, value) -> translations[sourceKey to hash] = value }
+        writeFailure?.let { throw it }
+        byHash.forEach { (hash, value) -> translations[Triple(sourceKey, lang, hash)] = value }
     }
 
     override fun observeSummary(sourceKey: String, threadId: String): Flow<AiSummary?> =
         flowOf(summaries[sourceKey to threadId])
 
     override suspend fun saveSummary(sourceKey: String, threadId: String, content: String, coveredCount: Int) {
+        writeFailure?.let { throw it }
         summaries[sourceKey to threadId] = AiSummary(content, coveredCount, 0)
     }
 
@@ -49,6 +56,7 @@ internal class FakeAiCacheRepository : AiCacheRepository {
     override suspend fun setThreadTranslate(sourceKey: String, threadId: String, enabled: Boolean) = Unit
 
     override suspend fun purgeTranslationsOlderThan(epochMillis: Long) {
+        writeFailure?.let { throw it }
         purges += epochMillis
     }
 
@@ -84,6 +92,8 @@ class TranslatorTest {
     private fun hash(text: String) = MessageDigest.getInstance("SHA-256")
         .digest(text.toByteArray())
         .joinToString("") { "%02x".format(it) }
+
+    private fun key(text: String) = Triple("s", "zh-Hant", hash(text))
 
     private fun sentTexts(): List<String> {
         val request = server.takeRequest(1, TimeUnit.SECONDS)!!
@@ -131,7 +141,7 @@ class TranslatorTest {
 
     @Test
     fun translate_usesCacheAndDedupes() = runTest {
-        cache.translations["s" to hash("cached")] = "快取"
+        cache.translations[key("cached")] = "快取"
         server.enqueue(chatReply("""{"1":"新"}"""))
 
         val first = async { translator.translate("s", listOf("cached", "new", "new")) }
@@ -141,12 +151,12 @@ class TranslatorTest {
         assertEquals(mapOf("new" to "新"), second.await())
         assertEquals(1, server.requestCount)
         assertEquals(listOf("new"), sentTexts())
-        assertEquals("新", cache.translations["s" to hash("new")])
+        assertEquals("新", cache.translations[key("new")])
     }
 
     @Test
     fun translate_allCachedSendsNothing() = runTest {
-        cache.translations["s" to hash("a")] = "甲"
+        cache.translations[key("a")] = "甲"
 
         assertEquals(mapOf("a" to "甲"), translator.translate("s", listOf("a", " ", "")))
         assertEquals(0, server.requestCount)
@@ -174,7 +184,7 @@ class TranslatorTest {
         server.enqueue(chatReply("""{"1":"甲","3":" "}"""))
 
         assertEquals(mapOf("a" to "甲"), translator.translate("s", listOf("a", "b", "c")))
-        assertEquals(setOf("s" to hash("a")), cache.translations.keys)
+        assertEquals(setOf(key("a")), cache.translations.keys)
 
         // A missing translation is not remembered, so asking again retries it.
         server.enqueue(chatReply("""{"1":"乙"}"""))
@@ -240,7 +250,7 @@ class TranslatorTest {
     @Test
     fun translate_disabledSendsNothing() = runTest {
         val disabled = Translator(AiClient(OkHttpClient()), { null }, cache)
-        cache.translations["s" to hash("a")] = "甲"
+        cache.translations[key("a")] = "甲"
 
         assertEquals(emptyMap<String, String>(), disabled.translate("s", listOf("a", "b")))
         assertEquals(0, server.requestCount)
@@ -248,7 +258,7 @@ class TranslatorTest {
 
     @Test
     fun translate_purgesOldTranslationsOnce() = runTest {
-        cache.translations["s" to hash("a")] = "甲"
+        cache.translations[key("a")] = "甲"
         val before = System.currentTimeMillis()
 
         translator.translate("s", listOf("a"))
@@ -257,5 +267,37 @@ class TranslatorTest {
         val age = TimeUnit.DAYS.toMillis(30)
         assertEquals(1, cache.purges.size)
         assertTrue(cache.purges[0] in (before - age)..(System.currentTimeMillis() - age))
+    }
+
+    @Test
+    fun translate_saveFailureStillServesOwnerAndWaiterOnce() = runTest {
+        cache.writeFailure = IllegalStateException("disk full")
+        server.enqueue(chatReply("""{"1":"甲"}"""))
+
+        val first = async { translator.translate("s", listOf("a")) }
+        val second = async { translator.translate("s", listOf("a")) }
+
+        assertEquals(mapOf("a" to "甲"), first.await())
+        assertEquals(mapOf("a" to "甲"), second.await())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun translate_readFailureIsTreatedAsMiss() = runTest {
+        cache.readFailure = IllegalStateException("corrupt")
+        server.enqueue(chatReply("""{"1":"甲"}"""))
+
+        assertEquals(mapOf("a" to "甲"), translator.translate("s", listOf("a")))
+    }
+
+    @Test
+    fun translate_cacheCancellationIsNotSwallowed() = runTest {
+        cache.readFailure = CancellationException("left the screen")
+
+        val call = async { translator.translate("s", listOf("a")) }
+        call.join()
+
+        assertTrue(call.isCancelled)
+        assertEquals(0, server.requestCount)
     }
 }

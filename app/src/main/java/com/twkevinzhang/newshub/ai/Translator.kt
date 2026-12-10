@@ -7,11 +7,13 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.logging.Logger
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 
-private const val TARGET_LANG = "zh-TW"
+private const val TARGET_LANG = "zh-Hant"
 private val CACHE_MAX_AGE_MILLIS = TimeUnit.DAYS.toMillis(30)
 private const val TRANSLATE_PROMPT =
     "將下列 JSON 每個值翻譯成繁體中文。保留換行、>>編號與網址。AA 字元圖原樣回傳。\n" +
@@ -43,7 +45,7 @@ class Translator internal constructor(
     suspend fun translate(sourceKey: String, texts: List<String>): Map<String, String> {
         val config = config() ?: return emptyMap()
         if (purged.compareAndSet(false, true)) {
-            cache.purgeTranslationsOlderThan(System.currentTimeMillis() - CACHE_MAX_AGE_MILLIS)
+            bestEffort { cache.purgeTranslationsOlderThan(System.currentTimeMillis() - CACHE_MAX_AGE_MILLIS) }
         }
         val result = mutableMapOf<String, String>()
         var pending = texts.filter { it.isNotBlank() }.distinct()
@@ -93,7 +95,7 @@ class Translator internal constructor(
 
         // Looked up only after claiming: a previous owner saves before it releases its claim.
         val hashes = claimed.keys.associateWith(::sha256)
-        val cached = cache.translations(sourceKey, hashes.values.toList(), TARGET_LANG)
+        val cached = bestEffort { cache.translations(sourceKey, hashes.values.toList(), TARGET_LANG) }.orEmpty()
         val missing = claimed.keys.filter { text ->
             val hit = cached[hashes.getValue(text)]
             if (hit != null) finish(text, hit)
@@ -109,9 +111,20 @@ class Translator internal constructor(
             val byHash = translations.mapNotNull { (text, translation) ->
                 translation?.let { hashes.getValue(text) to it }
             }.toMap()
-            if (byHash.isNotEmpty()) cache.saveTranslations(sourceKey, TARGET_LANG, byHash)
+            if (byHash.isNotEmpty()) bestEffort { cache.saveTranslations(sourceKey, TARGET_LANG, byHash) }
             translations.forEach { (text, translation) -> finish(text, translation) }
         }
+    }
+
+    /** The cache only saves money: its failures must not lose a translation. Null on failure. */
+    private suspend fun <T> bestEffort(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // Class name only: messages can quote forum text.
+        Logger.getLogger("Translator").warning("AI cache: ${e.javaClass.simpleName}")
+        null
     }
 
     private fun sha256(text: String): String = MessageDigest.getInstance("SHA-256")

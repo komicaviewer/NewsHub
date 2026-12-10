@@ -29,6 +29,9 @@ sealed class AiError : Exception() {
     data class Http(val code: Int) : AiError()
     data object BadResponse : AiError()
     data object Network : AiError()
+
+    /** A reply that only reaches the screen through the cache could not be saved. */
+    data object Storage : AiError()
 }
 
 private const val MAX_RATE_LIMIT_RETRIES = 2

@@ -6,6 +6,7 @@ import com.twkevinzhang.extension_api.model.Post
 import com.twkevinzhang.extension_api.model.plainText
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 
 /** 嚴格大於才顯示 */
 const val SUMMARY_THRESHOLD = 50
@@ -79,6 +80,12 @@ class Summarizer internal constructor(
         val input = summaryInput(posts)
         if (input.isEmpty()) return
         val content = client.complete(config, "$SUMMARY_PROMPT\n$input")
-        cache.saveSummary(sourceKey, threadId, content, summaryReplyCount(posts))
+        try {
+            cache.saveSummary(sourceKey, threadId, content, summaryReplyCount(posts))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw AiError.Storage
+        }
     }
 }
