@@ -289,6 +289,7 @@ private fun CollectionTimelineDestination(
                             onNavigateToBoardPicker = {
                                 navController.navigate("board_picker/collection/$collectionId")
                             },
+                            onNavigateToAiSettings = { navController.navigate("ai_settings") },
                             onThreadClick = { sourceKey, summary, boardName ->
                                 detailNavController.navigate(summary.threadDetailRoute(sourceKey, boardName)) {
                                     popUpTo("detail_empty")
@@ -343,6 +344,7 @@ private fun CollectionTimelineDestination(
                     onNavigateToBoardPicker = {
                         navController.navigate("board_picker/collection/$collectionId")
                     },
+                    onNavigateToAiSettings = { navController.navigate("ai_settings") },
                     onThreadClick = { sourceKey, summary, boardName ->
                         navController.navigate(summary.threadDetailRoute(sourceKey, boardName))
                     },

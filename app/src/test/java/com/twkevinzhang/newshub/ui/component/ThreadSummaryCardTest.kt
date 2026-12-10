@@ -7,6 +7,8 @@ import com.twkevinzhang.extension_api.model.Paragraph
 import com.twkevinzhang.extension_api.model.RichTextColor
 import com.twkevinzhang.extension_api.model.RichTextRun
 import com.twkevinzhang.extension_api.model.ThreadSummary
+import com.twkevinzhang.newshub.data.TranslationDisplay
+import com.twkevinzhang.newshub.ui.collection.CardTranslation
 import com.twkevinzhang.newshub.ui.theme.Futaba
 
 class ThreadSummaryCardTest {
@@ -143,6 +145,28 @@ class ThreadSummaryCardTest {
 
         assertEquals("討論標題", presentation.title)
         assertEquals("摘要內容", presentation.preview)
+    }
+
+    @Test
+    fun `replace translation swaps only translated texts`() {
+        val presentation = ThreadSummaryCardPresentation(title = "原標題", preview = "原內文")
+
+        val shown = presentation.translated(CardTranslation("譯標題", null, TranslationDisplay.REPLACE))
+
+        assertEquals(ThreadSummaryCardPresentation(title = "譯標題", preview = "原內文"), shown)
+    }
+
+    @Test
+    fun `bilingual translation keeps originals and adds translations`() {
+        val presentation = ThreadSummaryCardPresentation(title = "原標題", preview = "原內文")
+
+        val shown = presentation.translated(CardTranslation("譯標題", "譯內文", TranslationDisplay.BILINGUAL))
+
+        assertEquals("原標題", shown.title)
+        assertEquals("譯標題", shown.titleTranslation)
+        assertEquals("原內文", shown.preview)
+        assertEquals("譯內文", shown.previewTranslation)
+        assertEquals(presentation, presentation.translated(null))
     }
 
     private fun summary(

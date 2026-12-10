@@ -132,8 +132,10 @@ fun CollectionTimelineScreen(
     onThreadClick: (sourceKey: String, ThreadSummary, boardName: String?) -> Unit,
     onNavigateToBoardPicker: () -> Unit,
     onNavigateToBoards: () -> Unit,
+    onNavigateToAiSettings: () -> Unit = {},
     bottomOverlayHeight: Dp = 0.dp,
     viewModel: CollectionTimelineViewModel = hiltViewModel(),
+    translationViewModel: TimelineTranslationViewModel = hiltViewModel(),
 ) {
     val items = viewModel.timelinePager.collectAsLazyPagingItems()
     val collectionName by viewModel.collectionName.collectAsStateWithLifecycle()
@@ -147,6 +149,8 @@ fun CollectionTimelineScreen(
     val selectedSourceId by viewModel.selectedSourceId.collectAsStateWithLifecycle()
     val activeFeedFilters by viewModel.activeFeedFilters.collectAsStateWithLifecycle()
     val authenticationRequiredNotice by viewModel.authenticationRequiredNotice.collectAsStateWithLifecycle()
+    val translations by translationViewModel.translations.collectAsStateWithLifecycle()
+    val translationError by translationViewModel.error.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val pullToRefreshState = rememberPullToRefreshState()
 
@@ -260,6 +264,15 @@ fun CollectionTimelineScreen(
                                 )
                             }
                         }
+                        translationError?.let { error ->
+                            item(key = "translation-error") {
+                                TimelineTranslationError(
+                                    error = error,
+                                    onRetry = translationViewModel::retry,
+                                    onOpenAiSettings = onNavigateToAiSettings,
+                                )
+                            }
+                        }
                         items(
                             count = items.itemCount,
                         ) { index ->
@@ -269,6 +282,11 @@ fun CollectionTimelineScreen(
                                     it.subscription.boardUrl == summary.boardUrl
                             }
                             val subscription = subscriptionRecord?.subscription
+                            subscription?.let {
+                                LaunchedEffect(it.sourceKey, summary) {
+                                    translationViewModel.onCardVisible(it.sourceKey, summary)
+                                }
+                            }
                             ThreadSummaryCard(
                                 summary = summary,
                                 alwaysUseRawImage = summary.sourceId in rawImageSourceIds,
@@ -276,6 +294,7 @@ fun CollectionTimelineScreen(
                                 boardName = subscription?.boardName,
                                 displayMode = timelineDisplayMode,
                                 isRead = subscription?.let { (it.sourceKey to summary.id) in readThreadKeys } == true,
+                                translation = subscription?.let { translations[it.sourceKey to summary.id] },
                                 onClick = {
                                     subscription?.let {
                                         onThreadClick(it.sourceKey, summary, it.boardName)

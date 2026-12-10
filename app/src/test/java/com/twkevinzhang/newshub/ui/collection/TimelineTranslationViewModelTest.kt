@@ -1,0 +1,186 @@
+package com.twkevinzhang.newshub.ui.collection
+
+import com.twkevinzhang.extension_api.model.Paragraph
+import com.twkevinzhang.extension_api.model.ThreadSummary
+import com.twkevinzhang.newshub.ai.AiConfig
+import com.twkevinzhang.newshub.ai.AiError
+import com.twkevinzhang.newshub.data.SourceAiPreference
+import com.twkevinzhang.newshub.data.TranslationDisplay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TimelineTranslationViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val config = MutableStateFlow<AiConfig?>(AiConfig("https://a.test", "t", "m"))
+    private val preferences = MutableStateFlow(mapOf("s" to SourceAiPreference(translateList = true)))
+    private val calls = mutableListOf<Pair<String, List<String>>>()
+    private var failure: AiError? = null
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun TestScope.viewModel() = TimelineTranslationViewModel(config, preferences) { sourceKey, texts ->
+        calls += sourceKey to texts
+        failure?.let { throw it }
+        texts.associateWith { "譯$it" }
+    }.also { runCurrent() }
+
+    private fun card(id: String, title: String = "title$id", preview: String? = "body$id", sourceId: String = "s") =
+        ThreadSummary(
+            sourceId = sourceId,
+            boardUrl = "https://example.com/board",
+            id = id,
+            title = title,
+            author = null,
+            createdAt = null,
+            commentCount = null,
+            rawImage = null,
+            thumbnail = null,
+            previewContent = listOfNotNull(preview?.let(Paragraph::Text)),
+        )
+
+    @Test
+    fun disabledAi_emptyTranslationsAndNoCalls() = runTest(dispatcher) {
+        config.value = null
+        val viewModel = viewModel()
+
+        viewModel.onCardVisible("k", card("1"))
+        advanceUntilIdle()
+
+        assertTrue(calls.isEmpty())
+        assertTrue(viewModel.translations.value.isEmpty())
+    }
+
+    @Test
+    fun sourceWithoutListTranslate_noCall() = runTest(dispatcher) {
+        preferences.value = mapOf("s" to SourceAiPreference(translateList = false))
+        val viewModel = viewModel()
+
+        viewModel.onCardVisible("k", card("1"))
+        viewModel.onCardVisible("k2", card("2", sourceId = "other"))
+        advanceUntilIdle()
+
+        assertTrue(calls.isEmpty())
+        assertTrue(viewModel.translations.value.isEmpty())
+    }
+
+    @Test
+    fun visibleCards_batchedOnce() = runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.onCardVisible("k", card("1"))
+        advanceTimeBy(200)
+        viewModel.onCardVisible("k", card("2"))
+        advanceTimeBy(99)
+        runCurrent()
+        assertTrue(calls.isEmpty())
+        advanceUntilIdle()
+
+        assertEquals(listOf("k" to listOf("title1", "body1", "title2", "body2")), calls)
+        assertEquals(
+            CardTranslation("譯title1", "譯body1", TranslationDisplay.REPLACE),
+            viewModel.translations.value["k" to "1"],
+        )
+
+        // Seen again (scrolled back): nothing re-sent.
+        viewModel.onCardVisible("k", card("1"))
+        advanceUntilIdle()
+        assertEquals(1, calls.size)
+    }
+
+    @Test
+    fun failure_stopsAutoRetry() = runTest(dispatcher) {
+        failure = AiError.Auth
+        val viewModel = viewModel()
+
+        viewModel.onCardVisible("k", card("1"))
+        advanceUntilIdle()
+        assertEquals(AiError.Auth, viewModel.error.value)
+
+        viewModel.onCardVisible("k", card("1"))
+        viewModel.onCardVisible("k", card("2"))
+        advanceUntilIdle()
+        assertEquals(1, calls.size)
+
+        failure = null
+        viewModel.retry()
+        advanceUntilIdle()
+
+        assertNull(viewModel.error.value)
+        assertEquals(listOf("title1", "body1", "title2", "body2"), calls.last().second)
+        assertEquals("譯body2", viewModel.translations.value["k" to "2"]?.preview)
+    }
+
+    @Test
+    fun listTranslateSwitchedOff_hidesTranslations() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onCardVisible("k", card("1"))
+        advanceUntilIdle()
+
+        preferences.value = mapOf("s" to SourceAiPreference(translateList = true, TranslationDisplay.BILINGUAL))
+        runCurrent()
+        assertEquals(TranslationDisplay.BILINGUAL, viewModel.translations.value["k" to "1"]?.display)
+
+        preferences.value = emptyMap()
+        runCurrent()
+        assertTrue(viewModel.translations.value.isEmpty())
+    }
+
+    @Test
+    fun configChange_clearsTranslationsAndError() = runTest(dispatcher) {
+        failure = AiError.Auth
+        val viewModel = viewModel()
+        viewModel.onCardVisible("k", card("1"))
+        advanceUntilIdle()
+
+        config.value = AiConfig("https://a.test", "t2", "m")
+        runCurrent()
+        assertNull(viewModel.error.value)
+
+        failure = null
+        viewModel.onCardVisible("k", card("1"))
+        advanceUntilIdle()
+        assertEquals(2, calls.size)
+        assertEquals("譯title1", viewModel.translations.value["k" to "1"]?.title)
+
+        config.value = null
+        runCurrent()
+        assertTrue(viewModel.translations.value.isEmpty())
+    }
+
+    @Test
+    fun cardsReportedBeforePreferencesLoad_areTranslated() = runTest(dispatcher) {
+        val loading = MutableStateFlow<Map<String, SourceAiPreference>?>(null)
+        val viewModel = TimelineTranslationViewModel(config, loading) { sourceKey, texts ->
+            calls += sourceKey to texts
+            texts.associateWith { "譯$it" }
+        }
+        viewModel.onCardVisible("k", card("1", preview = null))
+        advanceUntilIdle()
+        assertTrue(calls.isEmpty())
+
+        loading.value = preferences.value
+        advanceUntilIdle()
+        assertEquals(listOf("k" to listOf("title1")), calls)
+        assertEquals(CardTranslation("譯title1", null, TranslationDisplay.REPLACE), viewModel.translations.value["k" to "1"])
+    }
+}
