@@ -24,6 +24,8 @@ fun AiConfig.validated(): AiConfig? {
     )
     val url = normalized.baseUrl.toHttpUrlOrNull() ?: return null
     if (!url.isHttps || url.query != null || url.fragment != null) return null
+    // Credentials in the URL would end up wherever the base URL is shown.
+    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
     if (normalized.token.isEmpty() || normalized.model.isEmpty()) return null
     if (normalized.cfClientId.isEmpty() != normalized.cfClientSecret.isEmpty()) return null
     // OkHttp rejects other characters in header values, and its exception can quote the value.

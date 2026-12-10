@@ -18,8 +18,10 @@ import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 
 sealed class AiError : Exception() {
     data object Auth : AiError()
@@ -44,6 +46,10 @@ class AiClient(http: OkHttpClient) {
         .apply {
             interceptors().clear()
             networkInterceptors().clear()
+            // OkHttp re-sends on 503 + "Retry-After: 0", even for a one-shot body.
+            addNetworkInterceptor { chain ->
+                chain.proceed(chain.request()).newBuilder().removeHeader("Retry-After").build()
+            }
         }
         // A redirect is typically a login wall; following it would leak the Cloudflare headers.
         .followRedirects(false)
@@ -69,7 +75,7 @@ class AiClient(http: OkHttpClient) {
         }
         val request = request(config, "/v1/chat/completions")
             .newBuilder()
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .post(oneShot(body.toString().toRequestBody("application/json".toMediaType())))
             .build()
         return send(request) { json ->
             val content = json.getAsJsonArray("choices")[0].asJsonObject
@@ -79,6 +85,14 @@ class AiClient(http: OkHttpClient) {
             require(content.isNotBlank())
             content
         }
+    }
+
+    /** Each send is billed: OkHttp must not silently repeat it after a dropped connection or a 408. */
+    private fun oneShot(body: RequestBody) = object : RequestBody() {
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+        override fun isOneShot() = true
     }
 
     private fun request(config: AiConfig, path: String): Request = Request.Builder()

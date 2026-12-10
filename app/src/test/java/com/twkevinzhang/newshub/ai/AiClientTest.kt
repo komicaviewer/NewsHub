@@ -8,6 +8,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -115,6 +116,36 @@ class AiClientTest {
         server.shutdown()
 
         assertEquals(AiError.Network, errorOf { client.complete(unreachable, "p") })
+    }
+
+    @Test
+    fun complete_doesNotResendWhenConnectionDropsAfterRequest() = runTest {
+        // The first call pools the connection; OkHttp's silent retry applies to reused ones.
+        server.enqueue(answer("ok"))
+        client.complete(config(), "p")
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(answer("billed twice"))
+
+        assertEquals(AiError.Network, errorOf { client.complete(config(), "p") })
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun complete_doesNotResendOn408() = runTest {
+        server.enqueue(MockResponse().setResponseCode(408))
+        server.enqueue(answer("billed twice"))
+
+        assertEquals(AiError.Http(408), errorOf { client.complete(config(), "p") })
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun complete_doesNotResendOn503WithImmediateRetryAfter() = runTest {
+        server.enqueue(MockResponse().setResponseCode(503).addHeader("Retry-After", "0"))
+        server.enqueue(answer("billed twice"))
+
+        assertEquals(AiError.Http(503), errorOf { client.complete(config(), "p") })
+        assertEquals(1, server.requestCount)
     }
 
     @Test
