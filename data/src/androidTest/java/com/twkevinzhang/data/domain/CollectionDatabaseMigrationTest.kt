@@ -1,6 +1,7 @@
 package com.twkevinzhang.data.domain
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.room.Room
@@ -18,7 +19,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import com.twkevinzhang.data.AiCacheRepository
 import com.twkevinzhang.data.CollectionRepositoryImpl
+import com.twkevinzhang.data.RoomAiCacheRepository
 import com.twkevinzhang.data.SavedPostAssetStore
 import com.twkevinzhang.extension_api.SourceIdentity
 
@@ -272,6 +275,72 @@ class CollectionDatabaseMigrationTest {
     }
 
     @Test
+    fun version10MigrationAddsAiTablesScopedToSourceIdentity() = runBlocking {
+        createVersion10DatabaseWithCanonicalRows()
+        val db = openCurrentDatabase()
+        val sourceKey = db.openHelper.readableDatabase
+            .query("SELECT sourceKey FROM source_identities WHERE resolution = 'OFFICIAL'")
+            .use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                cursor.getString(0)
+            }
+        val dao = db.aiDao()
+        val repository: AiCacheRepository = RoomAiCacheRepository(dao)
+
+        repository.saveTranslations(sourceKey, "zh-Hant", mapOf("hash" to "譯文"))
+        assertEquals(
+            mapOf("hash" to "譯文"),
+            repository.translations(sourceKey, listOf("hash", "missing"), "zh-Hant"),
+        )
+        assertTrue(repository.translations(sourceKey, listOf("hash"), "en").isEmpty())
+
+        assertEquals(null, repository.observeSummary(sourceKey, "thread-0").first())
+        repository.saveSummary(sourceKey, "thread-0", "總結", coveredCount = 51)
+        val summary = requireNotNull(repository.observeSummary(sourceKey, "thread-0").first())
+        assertEquals("總結", summary.content)
+        assertEquals(51, summary.coveredCount)
+        assertTrue(summary.createdAt > 0)
+
+        assertEquals(null, repository.observeThreadTranslate(sourceKey, "thread-0").first())
+        repository.setThreadTranslate(sourceKey, "thread-0", false)
+        assertEquals(false, repository.observeThreadTranslate(sourceKey, "thread-0").first())
+        repository.setThreadTranslate(sourceKey, "thread-0", true)
+        assertEquals(true, repository.observeThreadTranslate(sourceKey, "thread-0").first())
+
+        listOf<suspend () -> Unit>(
+            { repository.saveTranslations("unknown", "zh-Hant", mapOf("hash" to "譯文")) },
+            { repository.saveSummary("unknown", "thread-0", "總結", 51) },
+            { repository.setThreadTranslate("unknown", "thread-0", true) },
+        ).forEach { write ->
+            val failure = runCatching { write() }.exceptionOrNull()
+            assertTrue("$failure", failure is SQLiteConstraintException)
+        }
+
+        // Reading refreshes lastUsedAt, so only the untouched old row is purged.
+        dao.upsertTranslations(
+            listOf("stale", "reused").map {
+                AiTranslationEntity(sourceKey, it, "zh-Hant", translated = it, lastUsedAt = 1)
+            },
+        )
+        repository.translations(sourceKey, listOf("reused"), "zh-Hant")
+        repository.purgeTranslationsOlderThan(2)
+        assertEquals(
+            setOf("hash", "reused"),
+            repository.translations(sourceKey, listOf("hash", "stale", "reused"), "zh-Hant").keys,
+        )
+
+        // More hashes than one SQLite statement can bind on API 29.
+        val many = (0 until 1_500).associate { "bulk-$it" to "$it" }
+        repository.saveTranslations(sourceKey, "zh-Hant", many)
+        assertEquals(many, repository.translations(sourceKey, many.keys.toList(), "zh-Hant"))
+
+        repository.clearAll()
+        assertTrue(repository.translations(sourceKey, listOf("hash"), "zh-Hant").isEmpty())
+        assertEquals(null, repository.observeSummary(sourceKey, "thread-0").first())
+        assertEquals(true, repository.observeThreadTranslate(sourceKey, "thread-0").first())
+    }
+
+    @Test
     fun version7MigrationRollsBackAllSchemaAndDataChangesAtomically() {
         createLegacyDatabase(7) { db ->
             createVersion1Tables(db)
@@ -417,6 +486,25 @@ class CollectionDatabaseMigrationTest {
                 .build(),
         ).also { it.writableDatabase }
 
+    private fun createVersion10DatabaseWithCanonicalRows() {
+        createVersion8DatabaseWithCanonicalRows()
+        FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(
+                    object : SupportSQLiteOpenHelper.Callback(10) {
+                        override fun onCreate(db: SupportSQLiteDatabase) = Unit
+
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                            CollectionDatabase.MIGRATION_8_9.migrate(db)
+                            CollectionDatabase.MIGRATION_9_10.migrate(db)
+                        }
+                    },
+                )
+                .build(),
+        ).use { it.writableDatabase }
+    }
+
     private fun createLegacyDatabase(version: Int, create: (SQLiteDatabase) -> Unit) {
         context.deleteDatabase(TEST_DB)
         object : SQLiteOpenHelper(context, TEST_DB, null, version) {
@@ -516,6 +604,6 @@ class CollectionDatabaseMigrationTest {
 
     private companion object {
         const val TEST_DB = "collection-migration-test.db"
-        const val LATEST_VERSION = 10
+        const val LATEST_VERSION = 11
     }
 }
