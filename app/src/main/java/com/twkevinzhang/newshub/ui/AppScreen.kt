@@ -221,6 +221,7 @@ private fun ThreadSummary.threadDetailRoute(sourceKey: String, boardName: String
 private fun NavGraphBuilder.threadDetailDestination(
     onNavigateUp: () -> Unit,
     onNavigateToBoards: () -> Unit,
+    onNavigateToBoardSection: (sourceId: String) -> Unit,
 ) {
     composable(
         route = THREAD_DETAIL_ROUTE,
@@ -244,8 +245,17 @@ private fun NavGraphBuilder.threadDetailDestination(
         ThreadDetailScreen(
             onNavigateUp = onNavigateUp,
             onNavigateToBoards = onNavigateToBoards,
+            onNavigateToBoardSection = onNavigateToBoardSection,
         )
     }
+}
+
+private const val FOCUS_SOURCE_ID_KEY = "focusSourceId"
+
+/** The Boards tab route stays argument-free, so the target section travels in the new entry's state. */
+private fun NavHostController.navigateToBoardSection(sourceId: String) {
+    navigate(MainNavItems.Boards.route)
+    currentBackStackEntry?.savedStateHandle?.set(FOCUS_SOURCE_ID_KEY, sourceId)
 }
 
 /**
@@ -327,6 +337,7 @@ private fun CollectionTimelineDestination(
                                 onNavigateToBoards = {
                                     navController.navigate(MainNavItems.Boards.route)
                                 },
+                                onNavigateToBoardSection = navController::navigateToBoardSection,
                             )
                         }
                     }
@@ -563,8 +574,9 @@ fun bindAppScreen(navController: NavHostController = rememberNavController()) {
                     threadDetailDestination(
                         onNavigateUp = { navController.navigateUp() },
                         onNavigateToBoards = { navController.navigate(MainNavItems.Boards.route) },
+                        onNavigateToBoardSection = navController::navigateToBoardSection,
                     )
-                    composable("boards") {
+                    composable("boards") { entry ->
                         BottomBarPaddedContent(bottomOverlayHeight) {
                             BoardsScreen(
                                 onNavigateToMarketplace = { navController.navigate("marketplace") },
@@ -573,6 +585,7 @@ fun bindAppScreen(navController: NavHostController = rememberNavController()) {
                                 },
                                 onLoginClick = { sourceId -> authViewModel.triggerLogin(sourceId) },
                                 onLogoutClick = { sourceId -> authViewModel.logout(sourceId) },
+                                focusSourceId = entry.savedStateHandle[FOCUS_SOURCE_ID_KEY],
                             )
                         }
                     }

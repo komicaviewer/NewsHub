@@ -2,6 +2,7 @@ package com.twkevinzhang.newshub.ui.thread
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.aspectRatio
@@ -134,6 +135,7 @@ private data class GalleryRequest(
 fun ThreadDetailScreen(
     onNavigateUp: () -> Unit,
     onNavigateToBoards: () -> Unit,
+    onNavigateToBoardSection: (sourceId: String) -> Unit,
     viewModel: ThreadDetailViewModel = hiltViewModel(),
 ) {
     val thread by viewModel.thread.collectAsStateWithLifecycle()
@@ -349,6 +351,12 @@ fun ThreadDetailScreen(
                     color = palette?.ink ?: Futaba.Ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = sourceBoardLabel.isNotBlank()) {
+                            onNavigateToBoardSection(viewModel.sourceId)
+                        }
+                        .padding(vertical = 14.dp),
                 )
             },
             navigationIcon = {

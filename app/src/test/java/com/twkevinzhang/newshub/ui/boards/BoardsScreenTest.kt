@@ -2,6 +2,7 @@ package com.twkevinzhang.newshub.ui.boards
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.twkevinzhang.extension_api.ImageQuality
@@ -80,8 +81,28 @@ class BoardsScreenTest {
         )
     }
 
-    private fun testSource() = object : com.twkevinzhang.extension_api.Source {
-        override val id = "failed.source"
+    @Test
+    fun `source header index counts earlier headers status rows and cards`() {
+        val sources = listOf(
+            SourceWithBoards(testSource("many"), (1..7).map(::board)),
+            SourceWithBoards(
+                testSource("loading"),
+                emptyList(),
+                loadState = SourceBoardState.Loading,
+            ),
+            SourceWithBoards(testSource("few"), (1..2).map(::board)),
+        )
+
+        assertEquals(0, sourceHeaderIndex(sources, "many"))
+        // header + five cards + "more"
+        assertEquals(7, sourceHeaderIndex(sources, "loading"))
+        // previous + header + loading row
+        assertEquals(9, sourceHeaderIndex(sources, "few"))
+        assertNull(sourceHeaderIndex(sources, "uninstalled"))
+    }
+
+    private fun testSource(sourceId: String = "failed.source") = object : com.twkevinzhang.extension_api.Source {
+        override val id = sourceId
         override val name = "Failed"
         override val language = "zh-TW"
         override val version = 1
