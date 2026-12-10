@@ -80,6 +80,7 @@ import com.twkevinzhang.extension_api.model.ThreadSummary
 import com.twkevinzhang.newshub.data.TimelineDisplayMode
 import com.twkevinzhang.newshub.ui.component.BodyLargeText
 import com.twkevinzhang.newshub.ui.component.ThreadSummaryCard
+import com.twkevinzhang.newshub.ui.component.TranslationErrorButton
 import com.twkevinzhang.newshub.ui.theme.sourceHue
 
 private const val BAR_VISIBILITY_ANIMATION_MILLIS = 220
@@ -223,7 +224,7 @@ fun CollectionTimelineScreen(
                 onFeedFilterSelect = viewModel::selectFeedFilter,
                 extraAction = {
                     translationError?.let { error ->
-                        TimelineTranslationError(
+                        TranslationErrorButton(
                             error = error,
                             onRetry = translationViewModel::retry,
                             onOpenAiSettings = onNavigateToAiSettings,

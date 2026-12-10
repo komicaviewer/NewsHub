@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -134,7 +135,9 @@ private data class GalleryRequest(
 fun ThreadDetailScreen(
     onNavigateUp: () -> Unit,
     onNavigateToBoards: () -> Unit,
+    onNavigateToAiSettings: () -> Unit,
     viewModel: ThreadDetailViewModel = hiltViewModel(),
+    aiViewModel: ThreadAiViewModel = hiltViewModel(),
 ) {
     val thread by viewModel.thread.collectAsStateWithLifecycle()
     val previewPost by viewModel.previewPost.collectAsStateWithLifecycle()
@@ -153,6 +156,7 @@ fun ThreadDetailScreen(
     val authenticationRequiredNotice by viewModel.authenticationRequiredNotice.collectAsStateWithLifecycle()
     val novelMode by viewModel.novelMode.collectAsStateWithLifecycle()
     val readingPreferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
+    val translation by aiViewModel.translation.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val context = LocalContext.current
@@ -292,6 +296,10 @@ fun ThreadDetailScreen(
         }
     }
 
+    ReportVisibleForTranslation(
+        listState, listEntries, thread?.title.displayedThreadTitle(), translation != null, aiViewModel::onVisible,
+    )
+
     val prefetchPosts = remember(displayedPosts) { displayedPosts.map { it.post } }
     PrefetchPostImages(listState, prefetchPosts, alwaysUseRawImage)
 
@@ -360,6 +368,7 @@ fun ThreadDetailScreen(
                 }
             },
             actions = {
+                if (palette == null) ThreadTranslationAction(aiViewModel, onNavigateToAiSettings)
                 if (isSavingScreenshots) {
                     Box(
                         modifier = Modifier.size(48.dp),
@@ -469,247 +478,251 @@ fun ThreadDetailScreen(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = {
-                if (!novelActive) threadTopBar(null)
-            },
-            containerColor = if (novelActive) novelPalette.page else MaterialTheme.colorScheme.background,
-            contentWindowInsets = if (novelActive) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-        ) { padding ->
-            if (novelActive && novelReading != null) {
-                NovelReader(
-                    reading = novelReading,
-                    threadTitle = thread?.title,
-                    theme = readingPreferences.novelTheme,
-                    fontSize = readingPreferences.novelFontSize,
-                    readPostIds = readPostIds,
-                    paging = threadPaging,
-                    isRefreshing = isLoading,
-                    alwaysUseRawImage = alwaysUseRawImage,
-                    listState = novelListState,
-                    controlsVisible = novelControlsVisible,
-                    onToggleControls = { novelControlsVisible = !novelControlsVisible },
-                    onThemeChange = viewModel::setNovelTheme,
-                    onFontSizeChange = viewModel::setNovelFontSize,
-                    onLoadMore = viewModel::loadMorePosts,
-                    onSectionReached = { postId ->
-                        if (readTrackingMode == ReadTrackingMode.POST_VISIBLE) viewModel.markPostRead(postId)
-                    },
-                    onMediaClick = { postId, index -> galleryRequest = GalleryRequest(postId, index) },
-                    onReplyToClick = onReplyToClick,
-                    topBar = { threadTopBar(novelPalette) },
-                )
-            } else {
-                PullToRefreshBox(
-                    isRefreshing = isLoading,
-                    onRefresh = { viewModel.refresh() },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                ) {
+    CompositionLocalProvider(LocalPostTranslation provides translation.takeUnless { novelActive }) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                topBar = {
+                    if (!novelActive) threadTopBar(null)
+                },
+                containerColor = if (novelActive) novelPalette.page else MaterialTheme.colorScheme.background,
+                contentWindowInsets = if (novelActive) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+            ) { padding ->
+                if (novelActive && novelReading != null) {
+                    NovelReader(
+                        reading = novelReading,
+                        threadTitle = thread?.title,
+                        theme = readingPreferences.novelTheme,
+                        fontSize = readingPreferences.novelFontSize,
+                        readPostIds = readPostIds,
+                        paging = threadPaging,
+                        isRefreshing = isLoading,
+                        alwaysUseRawImage = alwaysUseRawImage,
+                        listState = novelListState,
+                        controlsVisible = novelControlsVisible,
+                        onToggleControls = { novelControlsVisible = !novelControlsVisible },
+                        onThemeChange = viewModel::setNovelTheme,
+                        onFontSizeChange = viewModel::setNovelFontSize,
+                        onLoadMore = viewModel::loadMorePosts,
+                        onSectionReached = { postId ->
+                            if (readTrackingMode == ReadTrackingMode.POST_VISIBLE) viewModel.markPostRead(postId)
+                        },
+                        onMediaClick = { postId, index -> galleryRequest = GalleryRequest(postId, index) },
+                        onReplyToClick = onReplyToClick,
+                        topBar = { threadTopBar(novelPalette) },
+                    )
+                } else {
+                    PullToRefreshBox(
+                        isRefreshing = isLoading,
+                        onRefresh = { viewModel.refresh() },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding),
+                    ) {
 
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .widthIn(max = 840.dp)
-                                .align(Alignment.TopCenter),
-                            contentPadding = PaddingValues(bottom = 16.dp),
-                        ) {
-                            val hasErrorNotice = loadError != null && thread != null
-                            if (hasErrorNotice) {
-                                item(key = "refresh-error") {
-                                    ErrorNotice(message = loadError.orEmpty(), onRetry = viewModel::refresh)
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = 840.dp)
+                                    .align(Alignment.TopCenter),
+                                contentPadding = PaddingValues(bottom = 16.dp),
+                            ) {
+                                val hasErrorNotice = loadError != null && thread != null
+                                if (hasErrorNotice) {
+                                    item(key = "refresh-error") {
+                                        ErrorNotice(message = loadError.orEmpty(), onRetry = viewModel::refresh)
+                                    }
                                 }
-                            }
-                            itemsIndexed(
-                                listEntries,
-                                key = { _, entry -> entry.key },
-                                contentType = { _, entry -> entry.contentType },
-                            ) { index, entry ->
-                                val threadedPost = entry.post
-                                val post = threadedPost.post
-                                val isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id
-                                val groupModifier = if (entry.startsGroup && (index > 0 || hasErrorNotice)) {
-                                    Modifier.padding(top = PostSpacing)
-                                } else {
-                                    Modifier
-                                }
-                                when (entry) {
-                                    is ThreadListEntry.PostEntry -> ExtPostCard(
-                                        modifier = groupModifier,
-                                        post = post,
-                                        title = thread?.title,
-                                        actualDepth = threadedPost.actualDepth,
-                                        visualDepth = threadedPost.visualDepth,
-                                        nextVisualDepth = threadedPost.nextVisualDepth,
-                                        endsGroup = entry.endsGroup,
-                                        isOriginalPost = isOriginalPost,
-                                        isRead = post.id in readPostIds,
-                                        isHighlighted = post.id == highlightedPostId,
-                                        onHighlightDone = {
-                                            if (post.id == highlightedPostId) highlightedPostId = null
-                                        },
-                                        alwaysUseRawImage = alwaysUseRawImage,
-                                        onShowReplies = { repliesDialogForPostId = post.id },
-                                        onReplyToClick = onReplyToClick,
-                                        onMediaClick = { startIndex ->
-                                            galleryRequest = GalleryRequest(post.id, startIndex)
-                                        },
-                                    )
-
-                                    is ThreadListEntry.CommentEntry -> PostCommentBlock(
-                                        threadedPost = threadedPost,
-                                        isOriginalPost = isOriginalPost,
-                                        endsGroup = entry.endsGroup,
-                                    ) {
-                                        CommentRowView(
-                                            row = entry.row,
-                                            isLoading = entry.row is CommentRow.More &&
-                                                entry.row.continuation.token in
-                                                commentStates[post.id]?.loadingContinuationTokens.orEmpty(),
-                                            alwaysUseRawImage = alwaysUseRawImage,
-                                            onLoadContinuation = { continuation ->
-                                                viewModel.loadCommentContinuation(post.id, continuation)
+                                itemsIndexed(
+                                    listEntries,
+                                    key = { _, entry -> entry.key },
+                                    contentType = { _, entry -> entry.contentType },
+                                ) { index, entry ->
+                                    val threadedPost = entry.post
+                                    val post = threadedPost.post
+                                    val isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id
+                                    val groupModifier = if (entry.startsGroup && (index > 0 || hasErrorNotice)) {
+                                        Modifier.padding(top = PostSpacing)
+                                    } else {
+                                        Modifier
+                                    }
+                                    when (entry) {
+                                        is ThreadListEntry.PostEntry -> ExtPostCard(
+                                            modifier = groupModifier,
+                                            post = post,
+                                            title = thread?.title,
+                                            actualDepth = threadedPost.actualDepth,
+                                            visualDepth = threadedPost.visualDepth,
+                                            nextVisualDepth = threadedPost.nextVisualDepth,
+                                            endsGroup = entry.endsGroup,
+                                            isOriginalPost = isOriginalPost,
+                                            isRead = post.id in readPostIds,
+                                            isHighlighted = post.id == highlightedPostId,
+                                            onHighlightDone = {
+                                                if (post.id == highlightedPostId) highlightedPostId = null
                                             },
+                                            alwaysUseRawImage = alwaysUseRawImage,
+                                            onShowReplies = { repliesDialogForPostId = post.id },
+                                            onReplyToClick = onReplyToClick,
+                                            onMediaClick = { startIndex ->
+                                                galleryRequest = GalleryRequest(post.id, startIndex)
+                                            },
+                                        )
+
+                                        is ThreadListEntry.CommentEntry -> PostCommentBlock(
+                                            threadedPost = threadedPost,
+                                            isOriginalPost = isOriginalPost,
+                                            endsGroup = entry.endsGroup,
+                                        ) {
+                                            CommentRowView(
+                                                row = entry.row,
+                                                isLoading = entry.row is CommentRow.More &&
+                                                    entry.row.continuation.token in
+                                                    commentStates[post.id]?.loadingContinuationTokens.orEmpty(),
+                                                alwaysUseRawImage = alwaysUseRawImage,
+                                                onLoadContinuation = { continuation ->
+                                                    viewModel.loadCommentContinuation(post.id, continuation)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                if (thread != null) {
+                                    item(key = "thread-footer") {
+                                        ThreadPagingFooter(
+                                            modifier = Modifier.padding(top = PostSpacing),
+                                            paging = threadPaging,
+                                            isRefreshing = isLoading,
+                                            onLoadMore = viewModel::loadMorePosts,
                                         )
                                     }
                                 }
                             }
-                            if (thread != null) {
-                                item(key = "thread-footer") {
-                                    ThreadPagingFooter(
-                                        modifier = Modifier.padding(top = PostSpacing),
-                                        paging = threadPaging,
-                                        isRefreshing = isLoading,
-                                        onLoadMore = viewModel::loadMorePosts,
-                                    )
-                                }
-                            }
-                        }
 
-                        when {
-                            thread == null && isLoading -> CircularProgressIndicator(
-                                modifier = Modifier.align(Alignment.Center),
-                            )
-                            thread == null && loadError != null -> ErrorState(
-                                message = loadError.orEmpty(),
-                                onRetry = viewModel::refresh,
-                                modifier = Modifier.align(Alignment.Center),
-                            )
+                            when {
+                                thread == null && isLoading -> CircularProgressIndicator(
+                                    modifier = Modifier.align(Alignment.Center),
+                                )
+                                thread == null && loadError != null -> ErrorState(
+                                    message = loadError.orEmpty(),
+                                    onRetry = viewModel::refresh,
+                                    modifier = Modifier.align(Alignment.Center),
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        galleryRequest?.let { request ->
-            val post = thread?.posts?.firstOrNull { it.id == request.postId }
-            if (post != null) {
-                PostGallery(
-                    post = post,
-                    startIndex = request.startIndex,
-                    upscaleSmallImages = upscaleSmallGalleryImages,
-                    isSaved = isSaved,
-                    isSaving = isSavingScreenshots,
-                    onToggleSave = { viewModel.requestToggleSave() },
-                    onDismissRequest = { galleryRequest = null },
-                    onReplyToClick = { targetId ->
-                        galleryRequest = null
-                        onReplyToClick(targetId)
+            galleryRequest?.let { request ->
+                val post = thread?.posts?.firstOrNull { it.id == request.postId }
+                if (post != null) {
+                    PostGallery(
+                        post = post,
+                        startIndex = request.startIndex,
+                        upscaleSmallImages = upscaleSmallGalleryImages,
+                        isSaved = isSaved,
+                        isSaving = isSavingScreenshots,
+                        onToggleSave = { viewModel.requestToggleSave() },
+                        onDismissRequest = { galleryRequest = null },
+                        onReplyToClick = { targetId ->
+                            galleryRequest = null
+                            onReplyToClick(targetId)
+                        },
+                        onShowReplies = {
+                            galleryRequest = null
+                            repliesDialogForPostId = post.id
+                        },
+                    )
+                }
+            }
+
+            previewPost?.let { post ->
+                LaunchedEffect(post) { aiViewModel.onVisible(null, listOf(post.content)) }
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissPreview() },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.dismissPreview() }) { Text("關閉") }
                     },
-                    onShowReplies = {
-                        galleryRequest = null
-                        repliesDialogForPostId = post.id
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                viewModel.dismissPreview()
+                                jumpToPost(post.id)
+                            },
+                        ) { Text("跳到原文") }
+                    },
+                    title = {
+                        Column {
+                            Text("引用貼文")
+                            BodySmallText(
+                                text = "${post.author ?: "未知作者"} · ${post.id}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    text = {
+                        QuotePreviewContent(
+                            post = post,
+                            alwaysUseRawImage = alwaysUseRawImage,
+                        )
                     },
                 )
             }
-        }
 
-        previewPost?.let { post ->
-            AlertDialog(
-                onDismissRequest = { viewModel.dismissPreview() },
-                confirmButton = {
-                    TextButton(onClick = { viewModel.dismissPreview() }) { Text("關閉") }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            viewModel.dismissPreview()
-                            jumpToPost(post.id)
-                        },
-                    ) { Text("跳到原文") }
-                },
-                title = {
-                    Column {
-                        Text("引用貼文")
-                        BodySmallText(
-                            text = "${post.author ?: "未知作者"} · ${post.id}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                text = {
-                    QuotePreviewContent(
-                        post = post,
-                        alwaysUseRawImage = alwaysUseRawImage,
-                    )
-                },
-            )
-        }
-
-        repliesDialogForPostId?.let { postId ->
-            val dialogReplies = remember(thread, postId) {
-                thread!!.posts.filterRepliesBy(postId)
-            }
-            AlertDialog(
-                onDismissRequest = { repliesDialogForPostId = null },
-                confirmButton = {
-                    TextButton(onClick = { repliesDialogForPostId = null }) { Text("關閉") }
-                },
-                title = { Text("回文清單 (${dialogReplies.size})") },
-                text = {
-                    LazyColumn {
-                        items(dialogReplies, key = { it.id }) { reply ->
-                            AppCard(
-                                onClick = {
-                                    repliesDialogForPostId = null
-                                    jumpToPost(reply.id)
-                                }
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        reply.sourceIconUrl?.let {
-                                            AsyncImage(
-                                                model = mediaUrlOrNull(it),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                        }
-                                        LabelMediumText(
-                                            text = reply.author ?: "Unknown",
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                        BodySmallText(reply.id.takeLast(10))
+            repliesDialogForPostId?.let { postId ->
+                val dialogReplies = remember(thread, postId) {
+                    thread!!.posts.filterRepliesBy(postId)
+                }
+                LaunchedEffect(dialogReplies) { aiViewModel.onVisible(null, dialogReplies.map { it.content }) }
+                AlertDialog(
+                    onDismissRequest = { repliesDialogForPostId = null },
+                    confirmButton = {
+                        TextButton(onClick = { repliesDialogForPostId = null }) { Text("關閉") }
+                    },
+                    title = { Text("回文清單 (${dialogReplies.size})") },
+                    text = {
+                        LazyColumn {
+                            items(dialogReplies, key = { it.id }) { reply ->
+                                AppCard(
+                                    onClick = {
+                                        repliesDialogForPostId = null
+                                        jumpToPost(reply.id)
                                     }
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                    ParagraphsContent(
-                                        paragraphs = reply.content,
-                                        alwaysUseRawImage = alwaysUseRawImage,
-                                    )
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            reply.sourceIconUrl?.let {
+                                                AsyncImage(
+                                                    model = mediaUrlOrNull(it),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
+                                            LabelMediumText(
+                                                text = reply.author ?: "Unknown",
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            BodySmallText(reply.id.takeLast(10))
+                                        }
+                                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                        ParagraphsContent(
+                                            paragraphs = reply.content,
+                                            alwaysUseRawImage = alwaysUseRawImage,
+                                        )
+                                    }
                                 }
+                                Spacer(modifier = Modifier.height(6.dp))
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
                         }
-                    }
-                },
-            )
+                    },
+                )
+            }
         }
     }
 }
@@ -785,9 +798,6 @@ private fun ErrorState(
 
 @Composable
 private fun QuotePreviewContent(post: Post, alwaysUseRawImage: Boolean) {
-    val nonMediaParagraphs = remember(post.content) {
-        post.content.filterNot { it is Paragraph.ImageInfo || it is Paragraph.VideoInfo }
-    }
     val mediaModel = remember(post.content, alwaysUseRawImage) {
         post.content.firstNotNullOfOrNull { paragraph ->
             when (paragraph) {
@@ -799,9 +809,10 @@ private fun QuotePreviewContent(post: Post, alwaysUseRawImage: Boolean) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ParagraphsContent(
-            paragraphs = nonMediaParagraphs,
+            paragraphs = post.content,
             alwaysUseRawImage = alwaysUseRawImage,
             spacing = 8.dp,
+            showMedia = false,
         )
         mediaModel?.let { model ->
             AsyncImage(
@@ -1246,14 +1257,7 @@ private fun OriginalPostBody(
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        title?.trim()?.takeUnless { it.isBlank() || it == "無題" }?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = Futaba.Subject,
-            )
-        }
+        title.displayedThreadTitle()?.let { ThreadTitle(it) }
         PostByline(post = post, number = "No.${post.id}", numberColor = Futaba.Ink)
         ParagraphsContent(
             paragraphs = post.content,
@@ -1433,31 +1437,51 @@ private fun ParagraphsContent(
     onMediaClick: ((index: Int) -> Unit)? = null,
     useSmallText: Boolean = false,
     spacing: Dp = 0.dp,
+    showMedia: Boolean = true,
 ) {
+    val translation = LocalPostTranslation.current
+    val showOriginal = remember(paragraphs) { mutableStateOf(false) }
+    val toggleOriginal = remember(showOriginal) { { showOriginal.value = !showOriginal.value } }
+    val slots = remember(paragraphs, translation, showOriginal.value) {
+        paragraphSlots(paragraphs, translation, showOriginal.value)
+    }
     // One container per post or comment: selection across recycled LazyColumn rows is unreliable.
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
             var mediaIndex = 0
-            paragraphs.forEach { paragraph ->
-                when (paragraph) {
-                    is Paragraph.Text -> if (useSmallText) paragraph.Small() else paragraph.View()
-                    is Paragraph.RichText -> if (useSmallText) paragraph.Small() else paragraph.View()
-                    is Paragraph.Quote -> paragraph.Small()
-                    is Paragraph.ReplyTo -> DisableSelection {
-                    if (useSmallText) paragraph.Small() else paragraph.View(onReplyToClick)
+            slots.forEach { slot ->
+                if (slot is ParagraphSlot.Translated) {
+                    TranslatedBlock(
+                        slot = slot,
+                        small = useSmallText,
+                        modifier = if (slot.tappable) Modifier.onPlainTap(toggleOriginal) else Modifier,
+                    )
+                    return@forEach
                 }
-                    is Paragraph.Link -> if (useSmallText) paragraph.Small() else paragraph.View()
-                    is Paragraph.ImageInfo -> {
-                        val index = mediaIndex++
-                        paragraph.View(
-                            alwaysUseRawImage,
-                            onClick = onMediaClick?.let { cb -> { cb(index) } },
-                            maxHeight = if (useSmallText) CommentImageMaxHeight else null,
-                        )
-                    }
-                    is Paragraph.VideoInfo -> {
-                        val index = mediaIndex++
-                        paragraph.View(onClick = onMediaClick?.let { cb -> { cb(index) } })
+                val paragraph = paragraphs[(slot as ParagraphSlot.Original).index]
+                val isMedia = paragraph is Paragraph.ImageInfo || paragraph is Paragraph.VideoInfo
+                if (isMedia && !showMedia) return@forEach
+                Box(modifier = if (slot.tappable) Modifier.onPlainTap(toggleOriginal) else Modifier) {
+                    when (paragraph) {
+                        is Paragraph.Text -> if (useSmallText) paragraph.Small() else paragraph.View()
+                        is Paragraph.RichText -> if (useSmallText) paragraph.Small() else paragraph.View()
+                        is Paragraph.Quote -> paragraph.Small()
+                        is Paragraph.ReplyTo -> DisableSelection {
+                            if (useSmallText) paragraph.Small() else paragraph.View(onReplyToClick)
+                        }
+                        is Paragraph.Link -> if (useSmallText) paragraph.Small() else paragraph.View()
+                        is Paragraph.ImageInfo -> {
+                            val index = mediaIndex++
+                            paragraph.View(
+                                alwaysUseRawImage,
+                                onClick = onMediaClick?.let { cb -> { cb(index) } },
+                                maxHeight = if (useSmallText) CommentImageMaxHeight else null,
+                            )
+                        }
+                        is Paragraph.VideoInfo -> {
+                            val index = mediaIndex++
+                            paragraph.View(onClick = onMediaClick?.let { cb -> { cb(index) } })
+                        }
                     }
                 }
             }

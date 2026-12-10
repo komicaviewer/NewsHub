@@ -1,4 +1,4 @@
-package com.twkevinzhang.newshub.ui.collection
+package com.twkevinzhang.newshub.ui.component
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
@@ -16,12 +16,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.twkevinzhang.newshub.ai.AiError
 
-/** The list's translation failed: a top-bar icon whose menu tells why and offers a retry. */
+/** Translation failed: a top-bar icon whose menu tells why and offers a retry. */
 @Composable
-internal fun TimelineTranslationError(
+internal fun TranslationErrorButton(
     error: AiError,
     onRetry: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    onTurnOff: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -41,6 +42,15 @@ internal fun TimelineTranslationError(
                     onRetry()
                 },
             )
+            onTurnOff?.let { turnOff ->
+                DropdownMenuItem(
+                    text = { Text("關閉翻譯") },
+                    onClick = {
+                        expanded = false
+                        turnOff()
+                    },
+                )
+            }
             if (error == AiError.Auth) {
                 DropdownMenuItem(
                     text = { Text("AI 設定") },

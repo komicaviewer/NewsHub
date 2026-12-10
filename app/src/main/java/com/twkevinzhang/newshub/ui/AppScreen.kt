@@ -222,6 +222,7 @@ private fun ThreadSummary.threadDetailRoute(sourceKey: String, boardName: String
 private fun NavGraphBuilder.threadDetailDestination(
     onNavigateUp: () -> Unit,
     onNavigateToBoards: () -> Unit,
+    onNavigateToAiSettings: () -> Unit,
 ) {
     composable(
         route = THREAD_DETAIL_ROUTE,
@@ -245,6 +246,7 @@ private fun NavGraphBuilder.threadDetailDestination(
         ThreadDetailScreen(
             onNavigateUp = onNavigateUp,
             onNavigateToBoards = onNavigateToBoards,
+            onNavigateToAiSettings = onNavigateToAiSettings,
         )
     }
 }
@@ -329,6 +331,7 @@ private fun CollectionTimelineDestination(
                                 onNavigateToBoards = {
                                     navController.navigate(MainNavItems.Boards.route)
                                 },
+                                onNavigateToAiSettings = { navController.navigate("ai_settings") },
                             )
                         }
                     }
@@ -566,6 +569,7 @@ fun bindAppScreen(navController: NavHostController = rememberNavController()) {
                     threadDetailDestination(
                         onNavigateUp = { navController.navigateUp() },
                         onNavigateToBoards = { navController.navigate(MainNavItems.Boards.route) },
+                        onNavigateToAiSettings = { navController.navigate("ai_settings") },
                     )
                     composable("boards") {
                         BottomBarPaddedContent(bottomOverlayHeight) {
