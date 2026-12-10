@@ -232,6 +232,15 @@ class TranslatorTest {
     }
 
     @Test
+    fun translate_rejectedOnlyBatchStillReturnsCacheHits() = runTest {
+        cache.translations[key("a")] = "甲"
+        server.enqueue(chatReply("not json"))
+
+        assertEquals(mapOf("a" to "甲"), translator.translate("s", listOf("a", "poison")))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun translate_throwsWhenEveryBatchIsPoison() = runTest {
         val texts = (1..31).map { "t$it" }
         server.enqueue(chatReply("not json"))

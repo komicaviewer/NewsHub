@@ -112,7 +112,8 @@ class Translator internal constructor(
                 if (!error.rejectsOnlyThisBatch()) throw error
                 // One unprocessable text must not block, or re-bill on every retry, the rest.
                 rejected++
-                if (rejected == batches.size) throw error
+                // Throw only when nothing at all is usable, or reopening a thread loses its cache hits.
+                if (rejected == batches.size && result.isEmpty()) throw error
                 emptyMap()
             }
             val translations = batch.mapIndexed { index, text ->
