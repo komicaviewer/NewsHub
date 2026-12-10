@@ -177,4 +177,26 @@ class AiClientTest {
         assertEquals("/v1/models", request.path)
         assertEquals("Bearer t", request.getHeader("Authorization"))
     }
+
+    @Test
+    fun stream_asksForAStreamAndEmitsDeltas() = runTest {
+        server.enqueue(sseReply("ho", "la"))
+        val deltas = mutableListOf<String>()
+
+        assertEquals("hola", client.stream(config(), "say hi") { deltas += it })
+
+        assertEquals(listOf("ho", "la"), deltas)
+        val body = JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
+        assertEquals(true, body.get("stream").asBoolean)
+    }
+
+    @Test
+    fun stream_plainReplyArrivesAsOneDelta() = runTest {
+        server.enqueue(answer("hola"))
+        val deltas = mutableListOf<String>()
+
+        assertEquals("hola", client.stream(config(), "say hi") { deltas += it })
+
+        assertEquals(listOf("hola"), deltas)
+    }
 }

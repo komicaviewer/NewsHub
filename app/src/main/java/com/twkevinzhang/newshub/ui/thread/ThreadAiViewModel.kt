@@ -157,9 +157,6 @@ class ThreadAiViewModel internal constructor(
     private var session = SupervisorJob(viewModelScope.coroutineContext.job)
     private var batchTimer: Job? = null
 
-    /** Bumped by [turnOff]: failures of requests sent before it are not reported. */
-    private var offCount = 0
-
     private val active get() = config.value != null && translateOn.value && !paused
 
     init {
@@ -183,10 +180,10 @@ class ThreadAiViewModel internal constructor(
         queue(emptyList())
     }
 
-    /** While paused nothing is sent: novel mode shows only originals. */
+    /** While paused nothing is sent, and what is running is cancelled: novel mode shows only originals. */
     fun setPaused(paused: Boolean) {
         this.paused = paused
-        if (!paused) queue(lastVisible)
+        if (paused) stopRequests() else queue(lastVisible)
     }
 
     /** Only from a tap: on the offer, a stale summary, or a failure. */
@@ -218,9 +215,8 @@ class ThreadAiViewModel internal constructor(
 
     /** Always off, whatever the current state; settles a failure, and turning on again is the retry. */
     fun turnOff() {
-        offCount++
+        stopRequests()
         _error.value = null
-        pending.clear()
         failed.clear()
         setToggle(false)
     }
@@ -280,7 +276,6 @@ class ThreadAiViewModel internal constructor(
         val texts = pending.sortedBy { onScreen[it] ?: onScreen.size }
         pending.clear()
         requested += texts
-        val sentAfter = offCount
         val sentIn = session
         inFlight.update { it + 1 }
         viewModelScope.launch(session) {
@@ -294,8 +289,7 @@ class ThreadAiViewModel internal constructor(
                 // What arrived before the failure stays; only the rest is sent again.
                 val missing = texts.filterNot { it in results.value }
                 requested -= missing.toSet()
-                // Turned off meanwhile: nothing to report; turning it on again re-sends.
-                if (sentAfter != offCount || !active) return@launch
+                if (!active) return@launch
                 failed += missing
                 if (_error.value == null) _error.value = e as? AiError ?: AiError.BadResponse.also { log("translate", e) }
             } finally {
@@ -305,14 +299,20 @@ class ThreadAiViewModel internal constructor(
         }
     }
 
-    private fun reset() {
+    /** Cancels what is waiting or running, so nothing more is billed; what has arrived stays. */
+    private fun stopRequests() {
         session.cancel()
         session = SupervisorJob(viewModelScope.coroutineContext.job)
         batchTimer = null
         pending.clear()
+        requested.retainAll(results.value.keys)
+        inFlight.value = 0
+    }
+
+    private fun reset() {
+        stopRequests()
         failed.clear()
         requested.clear()
-        inFlight.value = 0
         results.value = emptyMap()
         _error.value = null
         summaryJob?.cancel()

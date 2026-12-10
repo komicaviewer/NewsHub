@@ -12,6 +12,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 private const val TARGET_LANG = "zh-Hant"
 private val CACHE_MAX_AGE_MILLIS = TimeUnit.DAYS.toMillis(30)
@@ -43,7 +45,7 @@ class Translator internal constructor(
 
     /**
      * 回傳 原文→譯文；被拒的批次視為缺漏，全部被拒或其他失敗拋 AiError，已完成的批次仍寫入快取。
-     * [onPartial] 在查完快取與每批回來時先交出該部分。
+     * [onPartial] 先交出快取命中，之後模型每譯完一段交一段；中斷時已收到的仍寫入快取。
      */
     suspend fun translate(
         sourceKey: String,
@@ -114,31 +116,54 @@ class Translator internal constructor(
             if (part.isNotEmpty()) onPartial(part)
         }
         report(claimed.keys - missing.toSet())
-        val batches = batches(missing)
-        var rejected = 0
-        batches.forEach { batch ->
+        val queue = ArrayDeque(batches(missing))
+        var usable = false
+        var rejected: AiError? = null
+        while (queue.isNotEmpty()) {
+            val batch = queue.removeFirst()
             val payload = JsonObject()
             batch.forEachIndexed { index, text -> payload.addProperty("${index + 1}", text) }
-            val reply = try {
-                parseTranslationReply(client.complete(config, "$TRANSLATE_PROMPT\n$payload"))
+            val received = LinkedHashMap<String, String>()
+            fun accept(entries: Map<String, String>) {
+                val new = entries.mapNotNull { (key, translation) ->
+                    val text = key.toIntOrNull()?.let { batch.getOrNull(it - 1) }
+                    if (text == null || text in received || translation.isBlank()) null else text to translation
+                }
+                new.forEach { (text, translation) ->
+                    received[text] = translation
+                    finish(text, translation)
+                }
+                report(new.map { it.first })
+            }
+            try {
+                val scanner = ReplyScanner()
+                val reply = client.stream(config, "$TRANSLATE_PROMPT\n$payload") { accept(scanner.feed(it)) }
+                accept(parseTranslationReply(reply))
+                batch.filterNot { it in received }.forEach { finish(it, null) }
+                usable = true
             } catch (error: AiError) {
                 if (!error.rejectsOnlyThisBatch()) throw error
-                // One unprocessable text must not block, or re-bill on every retry, the rest.
-                rejected++
-                // Throw only when nothing at all is usable, or reopening a thread loses its cache hits.
-                if (rejected == batches.size && result.isEmpty()) throw error
-                emptyMap()
+                val rest = batch.filterNot { it in received }
+                if (received.isNotEmpty()) {
+                    // Cut short by the model's output limit: ask again for what is left.
+                    if (rest.isNotEmpty()) queue.addFirst(rest)
+                } else {
+                    // One unprocessable text must not block, or re-bill on every retry, the rest.
+                    rejected = error
+                    rest.forEach { finish(it, null) }
+                }
+            } finally {
+                // Paid for, so kept even when the caller has left.
+                val byHash = received.entries.associate { (text, translation) -> hashes.getValue(text) to translation }
+                if (byHash.isNotEmpty()) {
+                    withContext(NonCancellable) {
+                        bestEffort { cache.saveTranslations(sourceKey, TARGET_LANG, byHash) }
+                    }
+                }
             }
-            val translations = batch.mapIndexed { index, text ->
-                text to reply["${index + 1}"]?.takeIf { it.isNotBlank() }
-            }
-            val byHash = translations.mapNotNull { (text, translation) ->
-                translation?.let { hashes.getValue(text) to it }
-            }.toMap()
-            if (byHash.isNotEmpty()) bestEffort { cache.saveTranslations(sourceKey, TARGET_LANG, byHash) }
-            translations.forEach { (text, translation) -> finish(text, translation) }
-            report(batch)
         }
+        // Throw only when nothing at all is usable, or reopening a thread loses its cache hits.
+        rejected?.let { if (!usable && result.isEmpty()) throw it }
     }
 
     /** The cache only saves money: its failures must not lose a translation. Null on failure. */
@@ -165,7 +190,7 @@ private fun AiError.rejectsOnlyThisBatch(): Boolean =
     this == AiError.BadResponse || (this is AiError.Http && code in setOf(400, 413, 422))
 
 /** Groups texts into requests; a text longer than [maxChars] gets a request of its own. */
-internal fun batches(texts: List<String>, maxChars: Int = 6_000, maxItems: Int = Int.MAX_VALUE): List<List<String>> {
+internal fun batches(texts: List<String>, maxChars: Int = 20_000, maxItems: Int = Int.MAX_VALUE): List<List<String>> {
     val batches = mutableListOf<MutableList<String>>()
     var chars = 0
     texts.forEach { text ->
@@ -179,6 +204,30 @@ internal fun batches(texts: List<String>, maxChars: Int = 6_000, maxItems: Int =
         }
     }
     return batches
+}
+
+private val ENTRY_START = Regex("\"(\\d+)\"\\s*:\\s*\"")
+
+/** Reads each entry of a translation reply as soon as its string is closed. */
+private class ReplyScanner {
+    private val reply = StringBuilder()
+    private var from = 0
+
+    fun feed(delta: String): Map<String, String> {
+        reply.append(delta)
+        val entries = mutableMapOf<String, String>()
+        while (true) {
+            val start = ENTRY_START.find(reply, from) ?: break
+            val quote = start.range.last
+            var end = quote + 1
+            while (end < reply.length && reply[end] != '"') end += if (reply[end] == '\\') 2 else 1
+            if (end >= reply.length) break
+            runCatching { JsonParser.parseString(reply.substring(quote, end + 1)).asString }
+                .onSuccess { entries[start.groupValues[1]] = it }
+            from = end + 1
+        }
+        return entries
+    }
 }
 
 /** Models wrap JSON in code fences or chatter, so only the outermost object is read. */

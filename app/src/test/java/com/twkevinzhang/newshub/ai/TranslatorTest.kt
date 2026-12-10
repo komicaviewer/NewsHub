@@ -67,6 +67,17 @@ internal class FakeAiCacheRepository : AiCacheRepository {
 internal fun testConfig(server: MockWebServer) =
     AiConfig(server.url("/").toString().removeSuffix("/"), "t", "m")
 
+/** The reply as server-sent events, one per delta. */
+internal fun sseReply(vararg deltas: String, done: Boolean = true): MockResponse {
+    val events = deltas.joinToString("") { delta ->
+        val content = JsonObject().apply { addProperty("content", delta) }
+        "data: {\"choices\":[{\"delta\":$content}]}\n\n"
+    }
+    return MockResponse()
+        .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+        .setBody(if (done) "${events}data: [DONE]\n\n" else events)
+}
+
 internal fun chatReply(content: String) = MockResponse().setBody(
     JsonObject().let { message ->
         message.addProperty("content", content)
@@ -114,12 +125,12 @@ class TranslatorTest {
     }
 
     /** Two of these fill a request. */
-    private fun long(n: Int) = "t$n".padEnd(3_000, '.')
+    private fun long(n: Int) = "t$n".padEnd(10_000, '.')
 
     @Test
-    fun batches_fillsARequestByCharsWhateverTheCount() {
+    fun batches_fillsARequestUpToTwentyThousandCharsWhateverTheCount() {
         assertEquals(1, batches((1..500).map { "t$it" }).size)
-        assertEquals(2, batches(listOf("a".repeat(4_000), "b".repeat(4_000))).size)
+        assertEquals(2, batches(listOf("a".repeat(11_000), "b".repeat(11_000))).size)
     }
 
     @Test
@@ -364,5 +375,39 @@ class TranslatorTest {
 
         assertTrue(call.isCancelled)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun translate_reportsEachEntryAsItStreams() = runTest {
+        server.enqueue(sseReply("""{"1":"甲\n""", """第二行","2""", """":"\"乙\""}"""))
+        val parts = mutableListOf<Map<String, String>>()
+
+        val result = translator.translate("s", listOf("a", "b")) { parts += it }
+
+        assertEquals(listOf(mapOf("a" to "甲\n第二行"), mapOf("b" to "\"乙\"")), parts)
+        assertEquals(mapOf("a" to "甲\n第二行", "b" to "\"乙\""), result)
+        assertEquals("甲\n第二行", cache.translations[key("a")])
+    }
+
+    @Test
+    fun translate_cutOffStreamKeepsWhatArrived() = runTest {
+        server.enqueue(sseReply("""{"1":"甲","2":"乙""", done = false))
+        val parts = mutableListOf<Map<String, String>>()
+
+        val error = runCatching { translator.translate("s", listOf("a", "b")) { parts += it } }.exceptionOrNull()
+
+        assertEquals(AiError.Network, error)
+        assertEquals(listOf(mapOf("a" to "甲")), parts)
+        assertEquals("甲", cache.translations[key("a")])
+    }
+
+    @Test
+    fun translate_truncatedReplyAsksAgainForTheRest() = runTest {
+        server.enqueue(sseReply("""{"1":"甲","2":"乙"""))
+        server.enqueue(sseReply("""{"1":"乙"}"""))
+
+        assertEquals(mapOf("a" to "甲", "b" to "乙"), translator.translate("s", listOf("a", "b")))
+        assertEquals(listOf("a", "b"), sentTexts())
+        assertEquals(listOf("b"), sentTexts())
     }
 }

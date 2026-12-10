@@ -38,6 +38,7 @@ class ThreadAiViewModelTest {
     private var failure: Exception? = null
     private var gate: CompletableDeferred<Unit>? = null
     private var partial = emptyMap<String, String>()
+    private var cancelled = 0
     private var saveFails = false
     private val cachedSummary = MutableStateFlow<AiSummary?>(null)
     private var summaryFlow: kotlinx.coroutines.flow.Flow<AiSummary?> = cachedSummary
@@ -63,7 +64,12 @@ class ThreadAiViewModelTest {
         translate = { texts, onPartial ->
             calls += texts
             if (partial.isNotEmpty()) onPartial(partial)
-            gate?.await()
+            try {
+                gate?.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                cancelled++
+                throw e
+            }
             failure?.let { throw it }
             texts.associateWith { if (it == "same") " same " else "譯$it" }
         },
@@ -509,5 +515,39 @@ class ThreadAiViewModelTest {
         viewModel.retry()
         advanceUntilIdle()
         assertEquals(listOf("p1"), calls.last())
+    }
+
+    @Test
+    fun turnOff_cancelsTheRunningTranslation_andOnAsksAgainForTheRest() = runTest(dispatcher) {
+        gate = CompletableDeferred()
+        partial = mapOf("q" to "譯q")
+        val viewModel = viewModel()
+        viewModel.onVisible(null, listOf(post))
+        advanceUntilIdle()
+
+        viewModel.turnOff()
+        advanceUntilIdle()
+        assertEquals(1, cancelled)
+
+        gate = null
+        partial = emptyMap()
+        viewModel.toggle()
+        advanceUntilIdle()
+        assertEquals(listOf("a\nb"), calls.last())
+        assertEquals("譯q", viewModel.translation.value?.byText?.get("q"))
+    }
+
+    @Test
+    fun pausing_cancelsTheRunningTranslation() = runTest(dispatcher) {
+        gate = CompletableDeferred()
+        val viewModel = viewModel()
+        viewModel.onVisible(null, listOf(post))
+        advanceUntilIdle()
+
+        viewModel.setPaused(true)
+        advanceUntilIdle()
+
+        assertEquals(1, cancelled)
+        assertFalse(viewModel.translating.value)
     }
 }
