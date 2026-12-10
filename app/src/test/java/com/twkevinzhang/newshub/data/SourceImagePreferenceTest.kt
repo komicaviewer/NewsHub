@@ -63,6 +63,35 @@ class SourceImagePreferenceTest {
         assertNull(parsed["c"])
     }
 
+    @Test
+    fun `gallery upscale is off unless the Source turned it on`() {
+        val prefs = mutablePreferencesOf(
+            galleryUpscaleKey("a") to true,
+            galleryUpscaleKey("b") to false,
+            sourceImageKey(ImageScope.DETAIL, "c") to "ORIGINAL",
+        )
+
+        val parsed = parseSourceImageOverrides(prefs)
+
+        assertEquals(SourceImageOverrides(upscaleSmallGalleryImages = true), parsed["a"])
+        assertEquals(false, parsed["b"]?.upscaleSmallGalleryImages ?: false)
+        assertEquals(SourceImageOverrides(detail = ImageQuality.ORIGINAL), parsed["c"])
+        assertEquals(false, SourceImageOverrides().upscaleSmallGalleryImages)
+    }
+
+    @Test
+    fun `gallery upscale combines with image quality choices of the same Source`() {
+        val prefs = mutablePreferencesOf(
+            sourceImageKey(ImageScope.TIMELINE, "a") to "ORIGINAL",
+            galleryUpscaleKey("a") to true,
+        )
+
+        assertEquals(
+            SourceImageOverrides(timeline = ImageQuality.ORIGINAL, upscaleSmallGalleryImages = true),
+            parseSourceImageOverrides(prefs)["a"],
+        )
+    }
+
     private fun source(id: String, timeline: ImageQuality, detail: ImageQuality) = object : Source {
         override val id = id
         override val name = id

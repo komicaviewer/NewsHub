@@ -62,6 +62,14 @@ class PreferenceStore @Inject constructor(
         }
     }
 
+    /** Off removes the entry, so a Source without one keeps small images at their own size. */
+    suspend fun setGalleryUpscale(sourceId: String, enabled: Boolean) {
+        dataStore.edit { prefs ->
+            val key = galleryUpscaleKey(sourceId)
+            if (enabled) prefs[key] = true else prefs.remove(key)
+        }
+    }
+
     suspend fun setDefaultCollectionId(id: String) {
         dataStore.edit { prefs ->
             prefs[Keys.KEY_DEFAULT_COLLECTION_ID] = id

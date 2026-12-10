@@ -140,6 +140,7 @@ fun ThreadDetailScreen(
     val previewPost by viewModel.previewPost.collectAsStateWithLifecycle()
     val commentStates by viewModel.commentStates.collectAsStateWithLifecycle()
     val alwaysUseRawImage by viewModel.alwaysUseRawImage.collectAsStateWithLifecycle()
+    val upscaleSmallGalleryImages by viewModel.upscaleSmallGalleryImages.collectAsStateWithLifecycle()
     val sourceBoardLabel by viewModel.sourceBoardLabel.collectAsStateWithLifecycle()
     val replyDisplayMode by viewModel.replyDisplayMode.collectAsStateWithLifecycle()
     val readTrackingMode by viewModel.readTrackingMode.collectAsStateWithLifecycle()
@@ -611,6 +612,7 @@ fun ThreadDetailScreen(
                 PostGallery(
                     post = post,
                     startIndex = request.startIndex,
+                    upscaleSmallImages = upscaleSmallGalleryImages,
                     isSaved = isSaved,
                     isSaving = isSavingScreenshots,
                     onToggleSave = { viewModel.requestToggleSave() },

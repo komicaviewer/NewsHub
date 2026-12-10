@@ -80,6 +80,10 @@ class BoardsViewModel @Inject constructor(
         viewModelScope.launch { preferenceStore.setSourceImageOverride(sourceId, scope, quality) }
     }
 
+    fun setGalleryUpscale(sourceId: String, enabled: Boolean) {
+        viewModelScope.launch { preferenceStore.setGalleryUpscale(sourceId, enabled) }
+    }
+
     val authStates: StateFlow<Map<String, AuthState>> = sessionManager.states
 
     private val _sources = MutableStateFlow<List<SourceWithBoards>>(emptyList())

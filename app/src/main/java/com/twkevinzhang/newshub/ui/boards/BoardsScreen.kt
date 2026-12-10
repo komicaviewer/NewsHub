@@ -109,6 +109,7 @@ fun BoardsScreen(
             source = source,
             overrides = imageOverrides[source.id],
             onSelect = { scope, quality -> viewModel.setImageOverride(source.id, scope, quality) },
+            onGalleryUpscaleChange = { enabled -> viewModel.setGalleryUpscale(source.id, enabled) },
             onDismiss = { imageSettingsSourceId = null },
         )
     }

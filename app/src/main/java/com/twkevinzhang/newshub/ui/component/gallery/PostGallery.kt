@@ -138,6 +138,10 @@ internal fun galleryCaption(paragraphs: List<Paragraph>): String =
         }?.trim()?.takeIf(String::isNotEmpty)
     }.joinToString(separator = "\n")
 
+/** Inside keeps small images at their own size; Fit enlarges them until one side meets the screen. */
+internal fun galleryContentScale(upscaleSmallImages: Boolean): ContentScale =
+    if (upscaleSmallImages) ContentScale.Fit else ContentScale.Inside
+
 internal data class GalleryChrome(val showTopBar: Boolean, val showBottomPanel: Boolean)
 
 /**
@@ -166,6 +170,7 @@ private object ZoomInOrReset : DoubleClickToZoomListener {
 fun PostGallery(
     post: Post,
     startIndex: Int = 0,
+    upscaleSmallImages: Boolean = false,
     isSaved: Boolean = false,
     isSaving: Boolean = false,
     onToggleSave: (() -> Unit)? = null,
@@ -216,6 +221,7 @@ fun PostGallery(
             GalleryMediaPager(
                 mediaItems = mediaItems,
                 pagerState = pagerState,
+                contentScale = galleryContentScale(upscaleSmallImages),
                 onMediaTap = { chromeVisible = !chromeVisible },
                 modifier = Modifier
                     .fillMaxSize()
@@ -271,6 +277,7 @@ fun PostGallery(
 private fun GalleryMediaPager(
     mediaItems: List<Paragraph>,
     pagerState: PagerState,
+    contentScale: ContentScale,
     onMediaTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -283,6 +290,7 @@ private fun GalleryMediaPager(
                 item = item,
                 contentDescription = "媒體 ${page + 1}，共 ${mediaItems.size} 個",
                 isSettledPage = pagerState.settledPage == page,
+                contentScale = contentScale,
                 onTap = onMediaTap,
             )
 
@@ -305,6 +313,7 @@ private fun GalleryImage(
     item: Paragraph.ImageInfo,
     contentDescription: String,
     isSettledPage: Boolean,
+    contentScale: ContentScale,
     onTap: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -326,8 +335,7 @@ private fun GalleryImage(
             contentDescription = contentDescription,
             modifier = Modifier.fillMaxSize(),
             state = imageState,
-            // Inside: large images shrink to fit the screen, small ones keep their own size.
-            contentScale = ContentScale.Inside,
+            contentScale = contentScale,
             onClick = { onTap() },
             onDoubleClick = ZoomInOrReset,
         )
