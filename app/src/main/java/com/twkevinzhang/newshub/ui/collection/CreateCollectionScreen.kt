@@ -5,12 +5,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.emoji2.emojipicker.EmojiPickerView
 import androidx.compose.material.icons.Icons
@@ -69,6 +74,9 @@ fun CreateCollectionScreen(
         }
     }
 
+    // AppScreen 已消耗 navigation bar insets，imePadding() 會少掉這段高度。
+    val imePadding = WindowInsets.ime.asPaddingValues()
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -89,7 +97,10 @@ fun CreateCollectionScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onNavigateToBoardPicker) {
+            FloatingActionButton(
+                onClick = onNavigateToBoardPicker,
+                modifier = Modifier.padding(imePadding),
+            ) {
                 BadgedBox(
                     badge = {
                         if (selectedBoards.isNotEmpty()) {
@@ -106,7 +117,10 @@ fun CreateCollectionScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 24.dp, vertical = 16.dp),
+                .padding(imePadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .padding(bottom = 72.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
