@@ -64,7 +64,7 @@ internal fun TranslationErrorButton(
     }
 }
 
-private fun AiError.reason() = when (this) {
+internal fun AiError.reason() = when (this) {
     AiError.Auth -> "驗證失敗"
     AiError.Network -> "連不上"
     AiError.RateLimited -> "請求過多"

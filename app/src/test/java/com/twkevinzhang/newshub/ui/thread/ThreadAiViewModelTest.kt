@@ -1,6 +1,9 @@
 package com.twkevinzhang.newshub.ui.thread
 
+import com.twkevinzhang.data.AiSummary
+import com.twkevinzhang.extension_api.model.Comment
 import com.twkevinzhang.extension_api.model.Paragraph
+import com.twkevinzhang.extension_api.model.Post
 import com.twkevinzhang.newshub.ai.AiConfig
 import com.twkevinzhang.newshub.ai.AiError
 import com.twkevinzhang.newshub.data.SourceAiPreference
@@ -9,6 +12,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -34,6 +38,11 @@ class ThreadAiViewModelTest {
     private var failure: Exception? = null
     private var gate: CompletableDeferred<Unit>? = null
     private var saveFails = false
+    private val cachedSummary = MutableStateFlow<AiSummary?>(null)
+    private var summaryFlow: kotlinx.coroutines.flow.Flow<AiSummary?> = cachedSummary
+    private val summarizeCalls = mutableListOf<List<Post>>()
+    private var summaryFailure: Exception? = null
+    private var summaryGate: CompletableDeferred<Unit>? = null
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -56,7 +65,29 @@ class ThreadAiViewModelTest {
             failure?.let { throw it }
             texts.associateWith { "譯$it" }
         },
+        cachedSummary = summaryFlow,
+        requestSummary = { posts ->
+            summarizeCalls += posts
+            summaryGate?.await()
+            summaryFailure?.let { throw it }
+            cachedSummary.value = AiSummary("新總結", summaryReplyCountForTest(posts), 2L)
+        },
     ).also { runCurrent() }
+
+    private fun summaryReplyCountForTest(posts: List<Post>) =
+        com.twkevinzhang.newshub.ai.summaryReplyCount(posts)
+
+    /** [replies] replies after the first post. */
+    private fun thread(replies: Int, commentsOnFirst: Int = 0) = (0..replies).map { i ->
+        Post(
+            id = "$i",
+            author = null,
+            createdAt = null,
+            thumbnail = null,
+            content = listOf(Paragraph.Text("p$i")),
+            comments = if (i == 0) List(commentsOnFirst) { Comment("c$it", null, null, listOf(Paragraph.Text("c"))) } else emptyList(),
+        )
+    }
 
     private val post = listOf(
         Paragraph.Text("a"),
@@ -259,5 +290,113 @@ class ThreadAiViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf("dialog"), calls.last())
         assertEquals("譯dialog", viewModel.translation.value?.byText?.get("dialog"))
+    }
+
+    @Test
+    fun hiddenAt50_offerAt51() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        assertEquals(SummaryUi.Hidden, viewModel.summary.value)
+
+        viewModel.onPostsLoaded(thread(replies = 40, commentsOnFirst = 10))
+        runCurrent()
+        assertEquals(SummaryUi.Hidden, viewModel.summary.value)
+
+        viewModel.onPostsLoaded(thread(replies = 40, commentsOnFirst = 11))
+        runCurrent()
+        assertEquals(SummaryUi.Offer, viewModel.summary.value)
+        assertTrue(summarizeCalls.isEmpty())
+    }
+
+    @Test
+    fun disabled_hidden() = runTest(dispatcher) {
+        config.value = null
+        cachedSummary.value = AiSummary("舊總結", 60, 1L)
+        val viewModel = viewModel()
+        viewModel.onPostsLoaded(thread(replies = 80))
+        runCurrent()
+        assertEquals(SummaryUi.Hidden, viewModel.summary.value)
+
+        viewModel.summarize()
+        advanceUntilIdle()
+        assertTrue(summarizeCalls.isEmpty())
+    }
+
+    @Test
+    fun cachedSummary_ready() = runTest(dispatcher) {
+        cachedSummary.value = AiSummary("舊總結", 60, 1L)
+        val viewModel = viewModel()
+        viewModel.onPostsLoaded(thread(replies = 60))
+        runCurrent()
+
+        assertEquals(SummaryUi.Ready("舊總結", 60, stale = false), viewModel.summary.value)
+        viewModel.summarize()
+        advanceUntilIdle()
+        assertTrue(summarizeCalls.isEmpty())
+    }
+
+    @Test
+    fun moreReplies_stale() = runTest(dispatcher) {
+        cachedSummary.value = AiSummary("舊總結", 60, 1L)
+        val viewModel = viewModel()
+        viewModel.onPostsLoaded(thread(replies = 70))
+        runCurrent()
+        assertEquals(SummaryUi.Ready("舊總結", 60, stale = true), viewModel.summary.value)
+
+        summaryGate = CompletableDeferred()
+        viewModel.summarize()
+        viewModel.summarize()
+        runCurrent()
+        assertEquals(SummaryUi.Loading, viewModel.summary.value)
+
+        summaryGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, summarizeCalls.size)
+        assertEquals(SummaryUi.Ready("新總結", 70, stale = false), viewModel.summary.value)
+    }
+
+    @Test
+    fun summaryFailure_thenRetry() = runTest(dispatcher) {
+        summaryFailure = AiError.Auth
+        val viewModel = viewModel()
+        viewModel.onPostsLoaded(thread(replies = 51))
+        runCurrent()
+
+        viewModel.summarize()
+        advanceUntilIdle()
+        assertEquals(SummaryUi.Failed(AiError.Auth), viewModel.summary.value)
+
+        summaryFailure = null
+        viewModel.summarize()
+        advanceUntilIdle()
+        assertEquals(2, summarizeCalls.size)
+        assertEquals(SummaryUi.Ready("新總結", 51, stale = false), viewModel.summary.value)
+    }
+
+    @Test
+    fun cachedSummaryReadFailure_doesNotCrash() = runTest(dispatcher) {
+        summaryFlow = flow { throw IllegalStateException("no such table") }
+        val viewModel = viewModel()
+        viewModel.onPostsLoaded(thread(replies = 51))
+        runCurrent()
+
+        assertEquals(SummaryUi.Offer, viewModel.summary.value)
+    }
+
+    @Test
+    fun configCleared_hidesAndDropsFailure() = runTest(dispatcher) {
+        summaryFailure = AiError.Network
+        val viewModel = viewModel()
+        viewModel.onPostsLoaded(thread(replies = 51))
+        viewModel.summarize()
+        advanceUntilIdle()
+        assertEquals(SummaryUi.Failed(AiError.Network), viewModel.summary.value)
+
+        config.value = null
+        advanceUntilIdle()
+        assertEquals(SummaryUi.Hidden, viewModel.summary.value)
+
+        config.value = AiConfig("https://b.test", "t", "m")
+        advanceUntilIdle()
+        assertEquals(SummaryUi.Offer, viewModel.summary.value)
     }
 }

@@ -66,6 +66,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -157,6 +158,7 @@ fun ThreadDetailScreen(
     val novelMode by viewModel.novelMode.collectAsStateWithLifecycle()
     val readingPreferences by viewModel.readingPreferences.collectAsStateWithLifecycle()
     val translation by aiViewModel.translation.collectAsStateWithLifecycle()
+    val summary by aiViewModel.summary.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val context = LocalContext.current
@@ -242,14 +244,17 @@ fun ThreadDetailScreen(
     val listEntries = remember(displayedPosts, commentStates) {
         buildThreadListEntries(displayedPosts, commentStates)
     }
+    // Items placed before listEntries in the LazyColumn; index-based scrolling adds this.
+    val summaryShown = thread != null && summary != SummaryUi.Hidden
+    val hasErrorNotice = loadError != null && thread != null
+    val leadingItemCount = (if (summaryShown) 1 else 0) + (if (hasErrorNotice) 1 else 0)
     val jumpToPost: (String) -> Unit = { postId ->
         val postIndex = listEntries.indexOfFirst { it is ThreadListEntry.PostEntry && it.post.post.id == postId }
         if (postIndex >= 0) {
             coroutineScope.launch {
                 val returnIndex = listState.firstVisibleItemIndex
                 val returnOffset = listState.firstVisibleItemScrollOffset
-                val errorOffset = if (loadError != null && thread != null) 1 else 0
-                listState.animateScrollToItem(postIndex + errorOffset)
+                listState.animateScrollToItem(postIndex + leadingItemCount)
                 highlightedPostId = postId
                 val result = snackbarHostState.showSnackbar(
                     message = "已跳到貼文 ${postId.takeLast(10)}",
@@ -294,6 +299,25 @@ fun ThreadDetailScreen(
             delay(500)
             candidates.intersect(visiblePostIds()).forEach(viewModel::markPostRead)
         }
+    }
+
+    val summaryPosts = remember(thread?.posts, commentStates) {
+        thread?.posts.orEmpty().map { post ->
+            commentStates[post.id]?.visibleComments?.let { post.copy(comments = it) } ?: post
+        }
+    }
+    LaunchedEffect(summaryPosts) { aiViewModel.onPostsLoaded(summaryPosts) }
+    // The list keeps its first visible item, so a card inserted above a reader still at the top
+    // would stay out of sight; show it there instead. Readers further down do not move.
+    val summaryShownBefore = remember { BooleanArray(1) }
+    SideEffect {
+        if (summaryShown && !summaryShownBefore[0] && !novelActive &&
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 &&
+            !listState.isScrollInProgress
+        ) {
+            listState.requestScrollToItem(0)
+        }
+        summaryShownBefore[0] = summaryShown
     }
 
     ReportVisibleForTranslation(
@@ -529,7 +553,15 @@ fun ThreadDetailScreen(
                                     .align(Alignment.TopCenter),
                                 contentPadding = PaddingValues(bottom = 16.dp),
                             ) {
-                                val hasErrorNotice = loadError != null && thread != null
+                                if (summaryShown) {
+                                    item(key = "thread-summary", contentType = "thread-summary") {
+                                        ThreadSummaryPanel(
+                                            state = summary,
+                                            onSummarize = aiViewModel::summarize,
+                                            onOpenAiSettings = onNavigateToAiSettings,
+                                        )
+                                    }
+                                }
                                 if (hasErrorNotice) {
                                     item(key = "refresh-error") {
                                         ErrorNotice(message = loadError.orEmpty(), onRetry = viewModel::refresh)
@@ -543,7 +575,7 @@ fun ThreadDetailScreen(
                                     val threadedPost = entry.post
                                     val post = threadedPost.post
                                     val isOriginalPost = post.id == thread?.posts?.firstOrNull()?.id
-                                    val groupModifier = if (entry.startsGroup && (index > 0 || hasErrorNotice)) {
+                                    val groupModifier = if (entry.startsGroup && (index > 0 || leadingItemCount > 0)) {
                                         Modifier.padding(top = PostSpacing)
                                     } else {
                                         Modifier

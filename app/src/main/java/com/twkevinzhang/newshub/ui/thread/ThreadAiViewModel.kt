@@ -4,11 +4,16 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.twkevinzhang.data.AiCacheRepository
+import com.twkevinzhang.data.AiSummary
 import com.twkevinzhang.extension_api.model.Paragraph
+import com.twkevinzhang.extension_api.model.Post
 import com.twkevinzhang.newshub.ai.AiConfig
 import com.twkevinzhang.newshub.ai.AiConfigStore
 import com.twkevinzhang.newshub.ai.AiError
+import com.twkevinzhang.newshub.ai.SUMMARY_THRESHOLD
+import com.twkevinzhang.newshub.ai.Summarizer
 import com.twkevinzhang.newshub.ai.Translator
+import com.twkevinzhang.newshub.ai.summaryReplyCount
 import com.twkevinzhang.newshub.ai.textBlocks
 import com.twkevinzhang.newshub.data.PreferenceStore
 import com.twkevinzhang.newshub.data.SourceAiPreference
@@ -29,15 +34,28 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val BATCH_WINDOW_MILLIS = 300L
 
-/** Translates the thread's title, posts and comments as they come into view. */
+/** How long a finished summary waits for the cache to show it before giving up the spinner. */
+private const val SUMMARY_CACHE_WAIT_MILLIS = 2_000L
+
+sealed interface SummaryUi {
+    data object Hidden : SummaryUi
+    data object Offer : SummaryUi
+    data object Loading : SummaryUi
+    data class Ready(val content: String, val coveredCount: Int, val stale: Boolean) : SummaryUi
+    data class Failed(val error: AiError) : SummaryUi
+}
+
+/** Translates the thread's title, posts and comments as they come into view, and summarizes on request. */
 @HiltViewModel
 class ThreadAiViewModel internal constructor(
     private val sourceId: String,
@@ -46,6 +64,8 @@ class ThreadAiViewModel internal constructor(
     threadToggle: Flow<Boolean?>,
     private val saveThreadToggle: suspend (Boolean) -> Unit,
     private val translate: suspend (texts: List<String>) -> Map<String, String>,
+    cachedSummary: Flow<AiSummary?>,
+    private val requestSummary: suspend (posts: List<Post>) -> Unit,
 ) : ViewModel() {
     @Inject
     constructor(
@@ -54,7 +74,8 @@ class ThreadAiViewModel internal constructor(
         preferenceStore: PreferenceStore,
         cache: AiCacheRepository,
         translator: Translator,
-    ) : this(ThreadRef(savedStateHandle), configStore, preferenceStore, cache, translator)
+        summarizer: Summarizer,
+    ) : this(ThreadRef(savedStateHandle), configStore, preferenceStore, cache, translator, summarizer)
 
     private constructor(
         thread: ThreadRef,
@@ -62,13 +83,16 @@ class ThreadAiViewModel internal constructor(
         preferenceStore: PreferenceStore,
         cache: AiCacheRepository,
         translator: Translator,
+        summarizer: Summarizer,
     ) : this(
         sourceId = thread.sourceId,
         config = configStore.config,
         preferences = preferenceStore.sourceAiPreferences,
-        threadToggle = cache.observeThreadTranslate(thread.sourceKey, thread.threadId).nullOnFailure(),
+        threadToggle = cache.observeThreadTranslate(thread.sourceKey, thread.threadId).nullOnFailure("thread toggle"),
         saveThreadToggle = { enabled -> cache.setThreadTranslate(thread.sourceKey, thread.threadId, enabled) },
         translate = { texts -> translator.translate(thread.sourceKey, texts) },
+        cachedSummary = cache.observeSummary(thread.sourceKey, thread.threadId),
+        requestSummary = { posts -> summarizer.summarize(thread.sourceKey, thread.threadId, posts) },
     )
 
     private val preferences = preferences.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
@@ -99,6 +123,18 @@ class ThreadAiViewModel internal constructor(
         title?.let { translation?.byText?.get(it) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val cachedSummary = cachedSummary.nullOnFailure("summary").stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val loadedCount = MutableStateFlow(0)
+
+    /** Loading or Failed while a run is in progress or unsettled; null shows the cache or the offer. */
+    private val summaryRun = MutableStateFlow<SummaryUi?>(null)
+    private var loadedPosts: List<Post> = emptyList()
+    private var summaryJob: Job? = null
+
+    val summary: StateFlow<SummaryUi> =
+        combine(config, this.cachedSummary, loadedCount, summaryRun, ::summaryUi)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, SummaryUi.Hidden)
+
     // Main-thread state.
     private var lastVisible: List<String> = emptyList()
     private val pending = LinkedHashSet<String>()
@@ -121,6 +157,35 @@ class ThreadAiViewModel internal constructor(
             }
         }
         viewModelScope.launch { translateOn.drop(1).filter { it }.collect { queue(lastVisible) } }
+    }
+
+    /** The thread as loaded so far, comments from expanded continuations included. */
+    fun onPostsLoaded(posts: List<Post>) {
+        loadedPosts = posts
+        loadedCount.value = summaryReplyCount(posts)
+    }
+
+    /** Only from a tap: on the offer, a stale summary, or a failure. */
+    fun summarize() {
+        if (summaryJob?.isActive == true) return
+        val state = summaryUi(config.value, cachedSummary.value, loadedCount.value, summaryRun.value)
+        val allowed = state == SummaryUi.Offer || state is SummaryUi.Failed || (state as? SummaryUi.Ready)?.stale == true
+        if (!allowed) return
+        val posts = loadedPosts
+        val before = cachedSummary.value
+        summaryRun.value = SummaryUi.Loading
+        summaryJob = viewModelScope.launch {
+            try {
+                requestSummary(posts)
+                // Keep the spinner until the cache shows the new summary, instead of flashing the old state.
+                withTimeoutOrNull(SUMMARY_CACHE_WAIT_MILLIS) { cachedSummary.first { it != before } }
+                summaryRun.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                summaryRun.value = SummaryUi.Failed(e as? AiError ?: AiError.BadResponse.also { log("summarize", e) })
+            }
+        }
     }
 
     fun toggle() {
@@ -215,7 +280,18 @@ class ThreadAiViewModel internal constructor(
         requested.clear()
         results.value = emptyMap()
         _error.value = null
+        summaryJob?.cancel()
+        summaryJob = null
+        summaryRun.value = null
     }
+}
+
+private fun summaryUi(config: AiConfig?, cached: AiSummary?, count: Int, run: SummaryUi?): SummaryUi = when {
+    config == null -> SummaryUi.Hidden
+    run != null -> run
+    cached != null -> SummaryUi.Ready(cached.content, cached.coveredCount, stale = count > cached.coveredCount)
+    count > SUMMARY_THRESHOLD -> SummaryUi.Offer
+    else -> SummaryUi.Hidden
 }
 
 private class ThreadRef(savedStateHandle: SavedStateHandle) {
@@ -224,9 +300,9 @@ private class ThreadRef(savedStateHandle: SavedStateHandle) {
     val threadId: String = checkNotNull(savedStateHandle["threadId"])
 }
 
-/** A Room failure reads as "never set", so the Source default applies instead of crashing. */
-private fun Flow<Boolean?>.nullOnFailure(): Flow<Boolean?> = catch { e ->
-    log("thread toggle", e)
+/** A Room failure reads as "never set" (the Source default, no summary) instead of crashing. */
+private fun <T> Flow<T?>.nullOnFailure(what: String): Flow<T?> = catch { e ->
+    log(what, e)
     emit(null)
 }
 
