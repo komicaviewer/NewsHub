@@ -70,6 +70,24 @@ class PreferenceStore @Inject constructor(
         }
     }
 
+    val sourceAiPreferences = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map(::parseSourceAiPreferences)
+        .distinctUntilChanged()
+
+    suspend fun setListTranslate(sourceId: String, enabled: Boolean) {
+        dataStore.edit { prefs ->
+            val key = sourceListTranslateKey(sourceId)
+            if (enabled) prefs[key] = true else prefs.remove(key)
+        }
+    }
+
+    suspend fun setTranslationDisplay(sourceId: String, display: TranslationDisplay) {
+        dataStore.edit { prefs -> prefs[sourceTranslationDisplayKey(sourceId)] = display.name }
+    }
+
     suspend fun setDefaultCollectionId(id: String) {
         dataStore.edit { prefs ->
             prefs[Keys.KEY_DEFAULT_COLLECTION_ID] = id

@@ -66,6 +66,7 @@ import com.twkevinzhang.extension_api.Source
 import com.twkevinzhang.extension_api.SourceFailure
 import com.twkevinzhang.extension_api.SourceFailureCode
 import com.twkevinzhang.extension_api.model.Board
+import com.twkevinzhang.newshub.data.SourceAiPreference
 import com.twkevinzhang.newshub.ui.component.TitleMediumText
 import com.twkevinzhang.newshub.ui.component.appClickable
 import com.twkevinzhang.newshub.ui.component.openExternalLink
@@ -86,6 +87,8 @@ fun BoardsScreen(
     val authStates by viewModel.authStates.collectAsStateWithLifecycle()
     val quarantinedExtensionCount by viewModel.quarantinedExtensionCount.collectAsStateWithLifecycle()
     val imageOverrides by viewModel.imageOverrides.collectAsStateWithLifecycle()
+    val aiEnabled by viewModel.aiEnabled.collectAsStateWithLifecycle()
+    val aiPreferences by viewModel.aiPreferences.collectAsStateWithLifecycle()
     var imageSettingsSourceId by remember { mutableStateOf<String?>(null) }
     val uriHandler = LocalUriHandler.current
     val coroutineScope = rememberCoroutineScope()
@@ -110,6 +113,9 @@ fun BoardsScreen(
             overrides = imageOverrides[source.id],
             onSelect = { scope, quality -> viewModel.setImageOverride(source.id, scope, quality) },
             onGalleryUpscaleChange = { enabled -> viewModel.setGalleryUpscale(source.id, enabled) },
+            aiPreference = if (aiEnabled) aiPreferences[source.id] ?: SourceAiPreference() else null,
+            onListTranslateChange = { enabled -> viewModel.setListTranslate(source.id, enabled) },
+            onTranslationDisplayChange = { display -> viewModel.setTranslationDisplay(source.id, display) },
             onDismiss = { imageSettingsSourceId = null },
         )
     }

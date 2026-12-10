@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
@@ -21,7 +23,9 @@ import androidx.compose.ui.unit.dp
 import com.twkevinzhang.extension_api.ImageQuality
 import com.twkevinzhang.extension_api.Source
 import com.twkevinzhang.newshub.data.ImageScope
+import com.twkevinzhang.newshub.data.SourceAiPreference
 import com.twkevinzhang.newshub.data.SourceImageOverrides
+import com.twkevinzhang.newshub.data.TranslationDisplay
 import com.twkevinzhang.newshub.data.defaultImageQuality
 import com.twkevinzhang.newshub.ui.component.TitleMediumText
 
@@ -37,14 +41,24 @@ internal fun SourceImageSettingsSheet(
     overrides: SourceImageOverrides?,
     onSelect: (ImageScope, ImageQuality?) -> Unit,
     onGalleryUpscaleChange: (Boolean) -> Unit,
+    /** Null while AI is not configured; the AI controls are then not shown at all. */
+    aiPreference: SourceAiPreference?,
+    onListTranslateChange: (Boolean) -> Unit,
+    onTranslationDisplayChange: (TranslationDisplay) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            TitleMediumText(text = "${source.name} 圖片", modifier = Modifier.padding(bottom = 8.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            TitleMediumText(text = source.name, modifier = Modifier.padding(bottom = 8.dp))
             ImageScopeChoices(
                 title = "Timeline 圖片",
                 scope = ImageScope.TIMELINE,
@@ -59,21 +73,18 @@ internal fun SourceImageSettingsSheet(
                 selected = overrides?.detail,
                 onSelect = onSelect,
             )
-            val upscale = overrides?.upscaleSmallGalleryImages ?: false
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .toggleable(value = upscale, role = Role.Switch, onValueChange = onGalleryUpscaleChange)
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "小圖放大至螢幕",
-                    style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.weight(1f),
+            SwitchSetting(
+                label = "小圖放大至螢幕",
+                checked = overrides?.upscaleSmallGalleryImages ?: false,
+                onCheckedChange = onGalleryUpscaleChange,
+            )
+            if (aiPreference != null) {
+                SwitchSetting(
+                    label = "清單翻譯",
+                    checked = aiPreference.translateList,
+                    onCheckedChange = onListTranslateChange,
                 )
-                Switch(checked = upscale, onCheckedChange = null)
+                TranslationDisplayChoices(aiPreference.display, onTranslationDisplayChange)
             }
         }
     }
@@ -101,6 +112,48 @@ private fun ImageScopeChoices(
                 Text(
                     text = choice?.let(::imageQualityLabel)
                         ?: "跟隨預設（${imageQualityLabel(source.defaultImageQuality(scope))}）",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchSetting(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun TranslationDisplayChoices(selected: TranslationDisplay, onSelect: (TranslationDisplay) -> Unit) {
+    Text(text = "譯文顯示", style = androidx.compose.material3.MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+    Column(modifier = Modifier.selectableGroup()) {
+        TranslationDisplay.entries.forEach { choice ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectable(selected = choice == selected, role = Role.RadioButton, onClick = { onSelect(choice) }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = choice == selected, onClick = null, modifier = Modifier.padding(12.dp))
+                Text(
+                    text = when (choice) {
+                        TranslationDisplay.REPLACE -> "取代原文"
+                        TranslationDisplay.BILINGUAL -> "雙語對照"
+                    },
                 )
             }
         }
